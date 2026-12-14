@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ANTARCTIC EXPRESS: RUMO A EUROPA</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+  <div id="damage-flash"></div>
+  <div id="blizzard-vignette"></div>
+
+  <!-- ECRÃ DE AUTENTICAÇÃO / LOGIN -->
+  <div id="auth-screen" class="overlay-screen">
+    <div class="glass-panel auth-box">
+      <div class="badge-tag">EXPEDIÇÃO TRANS-GLACIAL // 2089</div>
+      <h1 class="game-title">ANTARCTIC <span>EXPRESS</span></h1>
+      <p class="subtitle">Sobrevive aos 9 Setores Polares e atravessa a Ponte de Gelo até às cavernas da lua Europa.</p>
+
+      <div class="tab-row">
+        <button id="tab-login" class="tab-btn active" onclick="switchAuthTab('login')">INICIAR SESSÃO</button>
+        <button id="tab-register" class="tab-btn" onclick="switchAuthTab('register')">CRIAR CONTA</button>
+      </div>
+
+      <div id="auth-form">
+        <input type="text" id="auth-username" placeholder="Nome de Maquinista (ex: CapitãoGelo)" maxlength="18" />
+        <input type="password" id="auth-password" placeholder="Palavra-passe" maxlength="24" />
+        <p id="auth-error" class="error-text"></p>
+        <button class="btn-primary full-width" onclick="handleAuthSubmit()">ENTRAR NA ESTAÇÃO</button>
+      </div>
+      <button class="btn-ghost full-width" style="margin-top:10px" onclick="quickGuestLogin()">Entrar como Convidado Rápido</button>
+    </div>
+  </div>
+
+  <!-- MENU PRINCIPAL -->
+  <div id="main-menu" class="overlay-screen hidden">
+    <div class="top-user-bar">
+      <div class="user-pill">
+        <span class="status-dot"></span>
+        <span id="display-username">Maquinista</span>
+      </div>
+      <button class="btn-small" onclick="logoutUser()">Terminar Sessão</button>
+    </div>
+
+    <div class="menu-layout">
+      <div class="menu-left">
+        <div class="badge-tag">ROTA CONTÍNUA SEM ESPAÇO SIDERAL</div>
+        <h1 class="game-title">ANTARCTIC <span>EXPRESS</span></h1>
+        <p class="subtitle">10 Setores • Sem carris a partir do Setor 7 • Boss Final nas Profundezas de Europa</p>
+
+        <div class="menu-buttons">
+          <button class="btn-primary" onclick="openPlayModal()">▶ JOGAR</button>
+          <button class="btn-secondary" onclick="openAvatarModal()">🧱 PERSONALIZAR AVATAR</button>
+          <button class="btn-secondary" onclick="openHowToModal()">📖 COMO JOGAR</button>
+          <button class="btn-secondary" onclick="openSettingsModal('menu')">⚙ DEFINIÇÕES</button>
+        </div>
+      </div>
+
+      <div class="menu-right glass-panel preview-card">
+        <h3>O TEU AVATAR DE EXPEDIÇÃO</h3>
+        <div id="avatar-preview-container"></div>
+        <p class="hint-text">Estilo Clássico R6 • Contraste realista na neve</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL JOGAR (SOLO / MULTIJOGADOR) -->
+  <div id="play-modal" class="overlay-screen hidden">
+    <div class="glass-panel modal-box">
+      <h2>ESCOLHER MODO DE EXPEDIÇÃO</h2>
+      <div class="mode-grid">
+        <div class="mode-card" onclick="startSoloGame()">
+          <div class="mode-icon">🚂</div>
+          <h3>SOLO</h3>
+          <p>Comanda a locomotiva sozinho. Gere o carvão, repara o casco e enfrenta os 10 bosses.</p>
+        </div>
+        <div class="mode-card" onclick="openMultiplayerHub()">
+          <div class="mode-icon">👥</div>
+          <h3>MULTIJOGADOR</h3>
+          <p>Cria uma sala com código de 6 dígitos, procura partidas abertas ou junta-te a amigos.</p>
+        </div>
+      </div>
+      <button class="btn-ghost" onclick="closeAllModals()">← Voltar</button>
+    </div>
+  </div>
+
+  <!-- HUB MULTIJOGADOR -->
+  <div id="mp-hub-modal" class="overlay-screen hidden">
+    <div class="glass-panel modal-box wide-modal">
+      <h2>CENTRAL MULTIJOGADOR</h2>
+      <div class="mp-tabs">
+        <button class="tab-btn active" id="mp-tab-create" onclick="switchMpTab('create')">CRIAR SALA</button>
+        <button class="tab-btn" id="mp-tab-find" onclick="switchMpTab('find')">PROCURAR SALA</button>
+        <button class="tab-btn" id="mp-tab-code" onclick="switchMpTab('code')">CÓDIGO (6 DÍGITOS)</button>
+      </div>
+
+      <!-- CRIAR SALA -->
+      <div id="mp-panel-create" class="mp-panel">
+        <div class="form-grid">
+          <label>Nome da Expedição
+            <input type="text" id="room-name-input" value="Expresso dos Valentes" maxlength="24" />
+          </label>
+          <label>Dificuldade
+            <select id="room-diff-select">
+              <option value="normal">Normal (Equilibrado)</option>
+              <option value="hard">Pesadelo Polar (+50% Dano & Nevascas)</option>
+              <option value="brutal">Inferno de Europa (Carvão Escasso)</option>
+            </select>
+          </label>
+          <label>Fogo Amigo / PvP
+            <select id="room-pvp-select">
+              <option value="off">Desativado (Cooperativo Puro)</option>
+              <option value="on">Ativado (Caos Total no Comboio)</option>
+            </select>
+          </label>
+          <label>Opções da Partida
+            <select id="room-modifier-select">
+              <option value="standard">Padrão (10 Setores)</option>
+              <option value="blizzard">Nevasca Eterna</option>
+              <option value="rich_coal">Carvão Abundante & Bosses Rápidos</option>
+            </select>
+          </label>
+        </div>
+        <button class="btn-primary full-width" onclick="createMultiplayerRoom()">GERAR SALA E LOBBY</button>
+      </div>
+
+      <!-- PROCURAR SALA -->
+      <div id="mp-panel-find" class="mp-panel hidden">
+        <div id="room-list-container" class="room-list"></div>
+      </div>
+
+      <!-- ENTRAR POR CÓDIGO -->
+      <div id="mp-panel-code" class="mp-panel hidden">
+        <p>Insere o código numérico exato de <strong>6 dígitos</strong> da sala:</p>
+        <input type="text" id="join-code-input" class="code-input" placeholder="000000" maxlength="6" inputmode="numeric" />
+        <p id="code-error" class="error-text"></p>
+        <button class="btn-primary full-width" onclick="joinRoomByCode()">ENTRAR NA SALA</button>
+      </div>
+
+      <button class="btn-ghost" style="margin-top:14px" onclick="openPlayModal()">← Voltar</button>
+    </div>
+  </div>
+
+  <!-- LOBBY DA SALA MULTIJOGADOR -->
+  <div id="mp-lobby-modal" class="overlay-screen hidden">
+    <div class="glass-panel modal-box wide-modal">
+      <div class="lobby-header">
+        <div>
+          <span class="badge-tag" id="lobby-diff-badge">NORMAL</span>
+          <h2 id="lobby-room-title">Sala de Expedição</h2>
+        </div>
+        <div class="room-code-box">
+          <span>CÓDIGO DA SALA</span>
+          <strong id="lobby-room-code">482910</strong>
+        </div>
+      </div>
+
+      <div class="lobby-info-strip">
+        <span id="lobby-pvp-status">PvP: Desativado</span>
+        <span id="lobby-mod-status">Modo: Padrão</span>
+      </div>
+
+      <div id="lobby-players-list" class="players-grid"></div>
+
+      <div class="lobby-actions">
+        <button class="btn-ghost" onclick="leaveLobby()">Sair da Sala</button>
+        <button class="btn-primary" onclick="launchMultiplayerMatch()">🚂 PARTIR PARA A ANTÁRTIDA</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PERSONALIZAR AVATAR -->
+  <div id="avatar-modal" class="overlay-screen hidden">
+    <div class="glass-panel modal-box wide-modal">
+      <h2>PERSONALIZAR AVATAR CLÁSSICO</h2>
+      <div class="avatar-editor-grid">
+        <div id="avatar-editor-preview"></div>
+        <div class="avatar-controls">
+          <label>Cor da Cabeça <input type="color" id="av-head" value="#f5cd30" onchange="updateAvatarColors()" /></label>
+          <label>Cor do Tronco <input type="color" id="av-torso" value="#0d69ac" onchange="updateAvatarColors()" /></label>
+          <label>Cor dos Braços <input type="color" id="av-arms" value="#f5cd30" onchange="updateAvatarColors()" /></label>
+          <label>Cor das Pernas <input type="color" id="av-legs" value="#4b974b" onchange="updateAvatarColors()" /></label>
+          <label>Acessório / Chapéu
+            <select id="av-hat" onchange="updateAvatarColors()">
+              <option value="ushanka">Gorro Polar Ushanka</option>
+              <option value="conductor">Boné de Maquinista</option>
+              <option value="visor">Óculos de Neve Futuristas</option>
+              <option value="none">Sem Chapéu (Clássico Careca)</option>
+            </select>
+          </label>
+          <button class="btn-primary full-width" onclick="saveAvatarAndClose()">GUARDAR AVATAR</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- DEFINIÇÕES -->
+  <div id="settings-modal" class="overlay-screen hidden">
+    <div class="glass-panel modal-box">
+      <h2>DEFINIÇÕES E MODIFICADORES</h2>
+      <div class="settings-list">
+        <label class="setting-row">
+          <span>Áudio e Efeitos Sonoros</span>
+          <input type="checkbox" id="set-sound" checked onchange="applySettings()" />
+        </label>
+        <label class="setting-row">
+          <span>Modo de Controlos</span>
+          <select id="set-controls" onchange="applySettings()">
+            <option value="auto">Automático (Detetar Dispositivo)</option>
+            <option value="desktop">Computador (Teclado + Rato)</option>
+            <option value="mobile">Telemóvel / Ecrã Tátil</option>
+          </select>
+        </label>
+        <label class="setting-row">
+          <span>Modificador de Jogo</span>
+          <select id="set-gamemode" onchange="applySettings()">
+            <option value="campaign">Campanha Normal (10 Setores)</option>
+            <option value="hardcore">Sobrevivência Extrema (Sem HUD Extra)</option>
+            <option value="turbo">Comboio Turbo (Velocidade +40%)</option>
+          </select>
+        </label>
+        <label class="setting-row">
+          <span>Sensibilidade da Câmara</span>
+          <input type="range" id="set-sens" min="1" max="10" value="5" onchange="applySettings()" />
+        </label>
+      </div>
+      <button class="btn-primary full-width" onclick="closeSettingsModal()">APLICAR E FECHAR</button>
+    </div>
+  </div>
+
+  <!-- COMO JOGAR -->
+  <div id="howto-modal" class="overlay-screen hidden">
+    <div class="glass-panel modal-box">
+      <h2>MANUAL DO MAQUINISTA</h2>
+      <ul class="howto-list">
+        <li><strong>🚂 O Comboio:</strong> Mantém a fornalha alimentada com <b>Carvão</b> (Tecla <b>E</b> junto à fornalha ou apanha caixas no gelo).</li>
+        <li><strong>🔧 Reparações:</strong> Usa a Chave Inglesa (Tecla <b>R</b> perto das paredes danificadas) para reparar o casco.</li>
+        <li><strong>❄ Setores 1 a 6:</strong> Rota sobre carris congelados na Antártida. Cada setor termina com um Boss!</li>
+        <li><strong>🧊 Setores 7 a 9:</strong> Acabam-se os carris! A locomotiva desliza sobre o gelo irregular em direção à lua Europa.</li>
+        <li><strong>🕳 Setor 10 (Final):</strong> Após o impacto no túnel colossal de Europa, enfrenta o Leviatã Abissal!</li>
+        <li><strong>🎮 Controlos PC:</strong> WASD mover • Rato olhar • Clique Esq. disparar/usar • 1-3 trocar arma • E interagir • ESC pausa.</li>
+      </ul>
+      <button class="btn-primary full-width" onclick="closeAllModals()">ENTENDIDO!</button>
+    </div>
+  </div>
+
+  <!-- HUD IN-GAME -->
+  <div id="hud" class="hidden">
+    <div class="hud-top">
+      <div class="hud-stage-box glass-panel">
+        <div class="stage-header">
+          <span id="hud-stage-name">SETOR 1: ESTAÇÃO MCMURDO</span>
+          <span id="hud-track-status" class="track-badge">COM CARRIS</span>
+        </div>
+        <div class="progress-bar-bg">
+          <div id="hud-stage-progress" class="progress-bar-fill"></div>
+        </div>
+      </div>
+
+      <div id="boss-hud" class="glass-panel hidden">
+        <div class="boss-title" id="boss-name-label">BOSS DO SETOR</div>
+        <div class="boss-bar-bg">
+          <div id="boss-hp-fill" class="boss-bar-fill"></div>
+        </div>
+      </div>
+
+      <button class="btn-pause" onclick="togglePause()">❚❚</button>
+    </div>
+
+    <div id="crosshair">+</div>
+    <div id="interaction-prompt" class="hidden">Prima [E] para Interagir</div>
+    <div id="event-banner" class="hidden">⚠ NEVASCA SEVERA A APROXIMAR-SE!</div>
+
+    <div class="hud-bottom">
+      <div class="stats-cluster glass-panel">
+        <div class="stat-item">
+          <span>❤ VIDA</span>
+          <div class="mini-bar"><div id="bar-hp" class="fill-hp"></div></div>
+        </div>
+        <div class="stat-item">
+          <span>🚂 CASCO</span>
+          <div class="mini-bar"><div id="bar-train" class="fill-train"></div></div>
+        </div>
+        <div class="stat-item">
+          <span>🔥 CARVÃO</span>
+          <div class="mini-bar"><div id="bar-coal" class="fill-coal"></div></div>
+        </div>
+        <div class="resource-counters">
+          <span>🪨 Carvão: <b id="inv-coal">4</b></span>
+          <span>🔩 Sucata: <b id="inv-scrap">3</b></span>
+        </div>
+      </div>
+
+      <div class="weapons-cluster glass-panel">
+        <button class="weapon-slot active" id="slot-1" onclick="selectWeapon(0)">[1] Carabina</button>
+        <button class="weapon-slot" id="slot-2" onclick="selectWeapon(1)">[2] Chave Rep.</button>
+        <button class="weapon-slot" id="slot-3" onclick="selectWeapon(2)">[3] Lança-Chamas</button>
+        <button class="btn-upgrade" onclick="upgradeTrainOrWeapon()">⬆ Melhorar (3 🔩)</button>
+      </div>
+    </div>
+
+    <!-- CONTROLOS TÁTEIS MOBILE -->
+    <div id="mobile-controls" class="hidden">
+      <div id="joystick-zone"><div id="joystick-knob"></div></div>
+      <div id="look-zone"></div>
+      <div class="mobile-action-btns">
+        <button class="mob-btn fire-btn" ontouchstart="mobileFire(true)" ontouchend="mobileFire(false)">🔥 ATIRAR</button>
+        <button class="mob-btn" onclick="triggerInteract()">✋ USAR</button>
+        <button class="mob-btn" onclick="mobileJump()">⬆ SALTAR</button>
+        <button class="mob-btn" onclick="cycleWeaponMobile()">🔄 ARMA</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PAUSA -->
+  <div id="pause-modal" class="overlay-screen hidden">
+    <div class="glass-panel modal-box">
+      <h2>EXPEDIÇÃO EM PAUSA</h2>
+      <div class="menu-buttons">
+        <button class="btn-primary" onclick="togglePause()">▶ CONTINUAR</button>
+        <button class="btn-secondary" onclick="openSettingsModal('pause')">⚙ DEFINIÇÕES</button>
+        <button class="btn-secondary" onclick="restartCurrentRun()">↻ REINICIAR EXPEDIÇÃO</button>
+        <button class="btn-ghost" onclick="quitToMainMenu()">🚪 SAIR PARA O MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- GAME OVER / VITÓRIA -->
+  <div id="gameover-modal" class="overlay-screen hidden">
+    <div class="glass-panel modal-box">
+      <h2 id="end-title">EXPEDIÇÃO CONGELADA</h2>
+      <p id="end-desc">A locomotiva sucumbiu ao frio extremo antes de alcançar o núcleo de Europa.</p>
+      <div class="summary-stats">
+        <div>Setor Alcançado: <b id="end-stage">1 / 10</b></div>
+        <div>Criaturas Eliminadas: <b id="end-kills">0</b></div>
+      </div>
+      <div class="menu-buttons">
+        <button class="btn-primary" onclick="restartCurrentRun()">↻ JOGAR NOVAMENTE</button>
+        <button class="btn-ghost" onclick="quitToMainMenu()">MENU PRINCIPAL</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="audio.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
