@@ -56,7 +56,7 @@ export async function callModel({ system, user, temperature = 0.1, maxTokens = 9
 }
 
 export function extractJSON(text) {
-  const cleaned = text.replace(/^```(?:json)?\\s*/i, "").replace(/\\s*```$/, "").trim();
+  const cleaned = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
   try {
     return JSON.parse(cleaned);
   } catch {
