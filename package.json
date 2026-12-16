@@ -1,0 +1,14 @@
+{
+  "name": "antarctic-express-megazord",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ANTARCTIC EXPRESS static game and secure Megazord multi-agent API",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
