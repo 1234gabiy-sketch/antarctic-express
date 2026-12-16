@@ -19,7 +19,7 @@ export async function auditArtifact(plan, artifact, call = callModel) {
   const score = Math.max(0, Math.min(100, Number(verdict.score) || 0));
   const broken = verdict.broken === true;
   return {
-    accepted: !broken && (verdict.accepted === true || score >= 70),
+    accepted: !broken && score >= 70,
     score,
     broken,
     reason: String(verdict.reason || "Sem justificação.").slice(0, 500),
