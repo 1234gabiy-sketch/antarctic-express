@@ -10,6 +10,15 @@ Jogo web 3D cinematográfico de sobrevivência ferroviária em primeira pessoa (
 - **Gestão e Combate:** Alimenta a fornalha com carvão, repara o casco com sucata, enfrenta nevascas e melhora as tuas armas.
 - **100% Responsivo:** Suporte completo para Teclado/Rato e Ecrãs Táteis (Joystick virtual + botões táteis).
 
+## 🎬 Atualizações Visuais (Motor Cinematográfico)
+- **Neve volumétrica contínua** que intensifica durante nevascas.
+- **Farol dianteiro** da locomotiva (holofote) + **luz tremeluzente da fornalha**.
+- **Terreno de gelo irregular e fraturado** a partir do Setor 7 (sem carris).
+- **Aurora boreal** animada nos Setores 5-6 e **Júpiter com faixas** geradas proceduralmente.
+- **10 silhuetas de Boss únicas** (urso ciborgue, enxame de drones, titã de granito, verme subglacial, sentinela cristalina, golem ferroviário, colosso mecânico, arraia cósmica, colosso de gelo e o Leviatã final) em vez de uma caixa genérica reescalada.
+
+> Nota: os modelos são construídos proceduralmente em Three.js (sem assets externos). Uma segunda fase com modelos 3D esculpidos (ex. via Meshy) a partir da arte de referência da expedição pode substituir estas formas por malhas texturizadas completas.
+
 ## 🚀 Como Jogar no GitHub Pages
 1. Faz upload dos 5 ficheiros (`index.html`, `style.css`, `audio.js`, `game.js`, `README.md`) para o repositório.
 2. Vai a **Settings > Pages**, seleciona a branch `main` e guarda.

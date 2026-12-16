@@ -84,6 +84,8 @@ const player = {
 
 let trainGroup, furnaceMesh, wheelMeshes = [], trackMeshes = [], tunnelGroup;
 let jupiterBackdrop;
+let snowPoints, snowVelocities, headlampLight, furnaceLight, auroraMesh;
+let groundGeo, groundBaseY = [];
 
 // ==================== AUTENTICAÇÃO E PERSISTÊNCIA ====================
 function switchAuthTab(mode) {
@@ -448,21 +450,60 @@ function init3DWorld() {
   dirLight.castShadow = true;
   scene.add(dirLight);
 
-  // Júpiter gigante no horizonte (rota surreal sem sair da atmosfera gelada)
+  // Júpiter gigante no horizonte (rota surreal sem sair da atmosfera gelada) - textura de faixas geradas em canvas
+  const jupCanvas = document.createElement('canvas');
+  jupCanvas.width = 64; jupCanvas.height = 256;
+  const jctx = jupCanvas.getContext('2d');
+  const bandColors = ['#8a5a2b', '#c98a4b', '#e3b07a', '#a9693a', '#d9a05f', '#7a4824', '#e8c69a', '#9c6436'];
+  let by = 0;
+  while (by < 256) {
+    const bh = 10 + Math.random() * 28;
+    jctx.fillStyle = bandColors[Math.floor(Math.random() * bandColors.length)];
+    jctx.fillRect(0, by, 64, bh);
+    by += bh;
+  }
+  const jupTex = new THREE.CanvasTexture(jupCanvas);
+  jupTex.wrapS = THREE.RepeatWrapping;
   const jupGeo = new THREE.SphereGeometry(55, 32, 32);
-  const jupMat = new THREE.MeshStandardMaterial({ color: 0xd97706, emissive: 0x78350f, roughness: 0.7 });
+  const jupMat = new THREE.MeshStandardMaterial({ map: jupTex, emissive: 0x78350f, emissiveIntensity: 0.15, roughness: 0.75 });
   jupiterBackdrop = new THREE.Mesh(jupGeo, jupMat);
   jupiterBackdrop.position.set(60, 85, -240);
+  jupiterBackdrop.rotation.z = 0.35;
   scene.add(jupiterBackdrop);
 
-  // Solo Infinito
-  const groundGeo = new THREE.PlaneGeometry(500, 600, 40, 40);
+  // Aurora Boreal surreal (Setor 5+) - plano emissivo semitransparente ondulante
+  const auroraGeo = new THREE.PlaneGeometry(220, 70, 24, 6);
+  const auroraMat = new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
+  auroraMesh = new THREE.Mesh(auroraGeo, auroraMat);
+  auroraMesh.position.set(0, 70, -160);
+  auroraMesh.visible = false;
+  scene.add(auroraMesh);
+
+  // Solo Infinito (geometria com segmentos suficientes para deformação em gelo irregular)
+  groundGeo = new THREE.PlaneGeometry(500, 600, 48, 60);
+  groundGeo.rotateX(-Math.PI / 2);
+  groundBaseY = groundGeo.attributes.position.array.slice(); // snapshot da base plana
   const groundMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.85 });
   const ground = new THREE.Mesh(groundGeo, groundMat);
-  ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   ground.name = 'groundMesh';
   scene.add(ground);
+
+  // Neve contínua (partículas) - intensifica-se durante nevascas
+  const snowCount = 900;
+  const snowGeo = new THREE.BufferGeometry();
+  const snowPos = new Float32Array(snowCount * 3);
+  snowVelocities = new Float32Array(snowCount);
+  for (let i = 0; i < snowCount; i++) {
+    snowPos[i * 3] = (Math.random() - 0.5) * 90;
+    snowPos[i * 3 + 1] = Math.random() * 40;
+    snowPos[i * 3 + 2] = (Math.random() - 0.5) * 90;
+    snowVelocities[i] = 2.5 + Math.random() * 3.5;
+  }
+  snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+  const snowMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.22, transparent: true, opacity: 0.85, depthWrite: false });
+  snowPoints = new THREE.Points(snowGeo, snowMat);
+  scene.add(snowPoints);
 
   // Carris (Setores 1 a 6)
   trackMeshes = [];
@@ -548,6 +589,23 @@ function buildSteamLocomotive() {
   );
   furnaceMesh.position.set(0, 1.9, -1.1);
   trainGroup.add(furnaceMesh);
+
+  // Luz tremeluzente da fornalha (brilho laranja quente na cabine)
+  furnaceLight = new THREE.PointLight(0xf97316, 1.6, 7, 2);
+  furnaceLight.position.set(0, 2.1, -1.1);
+  trainGroup.add(furnaceLight);
+
+  // Farol dianteiro da locomotiva (facho cinematográfico sobre o gelo à frente)
+  const lampHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.3, 16), brassMat);
+  lampHousing.rotation.x = Math.PI / 2;
+  lampHousing.position.set(0, 3.1, -9.6);
+  trainGroup.add(lampHousing);
+
+  headlampLight = new THREE.SpotLight(0xfff4d6, 3.2, 90, Math.PI / 7, 0.4, 1.4);
+  headlampLight.position.set(0, 3.1, -9.6);
+  headlampLight.target.position.set(0, 0, -60);
+  headlampLight.castShadow = false;
+  trainGroup.add(headlampLight, headlampLight.target);
 
   // Vagão Traseiro com Paredes Baixas Defensivas
   const floorRear = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.2, 8.2), woodDeck);
@@ -646,6 +704,26 @@ function launchGame(mode) {
   }
 }
 
+function applyGroundRoughness(active) {
+  if (!groundGeo) return;
+  const pos = groundGeo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const bx = groundBaseY[i * 3];
+    const bz = groundBaseY[i * 3 + 2];
+    let h = 0;
+    if (active) {
+      // Deslocamento pseudo-aleatório determinístico (ondulações de gelo fraturado + crevasses pontuais)
+      h = Math.sin(bx * 0.12 + bz * 0.08) * 1.4
+        + Math.cos(bx * 0.22 - bz * 0.17) * 0.9
+        + Math.sin(bx * 0.6 + bz * 0.4) * 0.3;
+      if (Math.abs(Math.sin(bx * 0.05) * Math.cos(bz * 0.07)) > 0.93) h -= 2.2; // fenda de gelo
+    }
+    pos.setY(i, h);
+  }
+  pos.needsUpdate = true;
+  groundGeo.computeVertexNormals();
+}
+
 function applyStageEnvironment(index) {
   const st = STAGES[index];
   scene.background = new THREE.Color(st.sky);
@@ -658,6 +736,10 @@ function applyStageEnvironment(index) {
   trackMeshes.forEach(m => { m.visible = st.tracks; });
   tunnelGroup.visible = !!st.tunnel;
   jupiterBackdrop.visible = index >= 5 && !st.tunnel;
+  auroraMesh.visible = (index === 4 || index === 5) && !st.tunnel;
+
+  // Terreno: liso sobre carris, gelo irregular e fraturado a partir do Setor 7
+  applyGroundRoughness(!st.tracks && !st.tunnel);
 
   document.getElementById('hud-stage-name').textContent = st.name;
   const trackBadge = document.getElementById('hud-track-status');
@@ -675,28 +757,209 @@ function applyStageEnvironment(index) {
 }
 
 // ==================== BOSSES E CRIATURAS ====================
+// Silhuetas distintas para cada um dos 10 chefes (inspiradas na arte de referência da expedição)
+function buildCreature(stageId, scale) {
+  const group = new THREE.Group();
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  const addEyes = (zx, zy, zz, gap) => {
+    const eyeGeo = new THREE.BoxGeometry(0.3 * scale, 0.22 * scale, 0.22 * scale);
+    const eL = new THREE.Mesh(eyeGeo, eyeMat); eL.position.set(zx - gap, zy, zz);
+    const eR = new THREE.Mesh(eyeGeo, eyeMat); eR.position.set(zx + gap, zy, zz);
+    group.add(eL, eR);
+  };
+
+  switch (stageId) {
+    case 1: { // URSO POLAR CIBERNÉTICO - quadrúpede com placas metálicas e mochila de reator
+      const furMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.75 });
+      const armorMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.8, roughness: 0.3, emissive: 0x0ea5e9, emissiveIntensity: 0.3 });
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(2.0 * scale, 1.5 * scale, 3.2 * scale), furMat);
+      torso.position.y = 1.3 * scale;
+      const head = new THREE.Mesh(new THREE.BoxGeometry(1.0 * scale, 0.9 * scale, 1.2 * scale), furMat);
+      head.position.set(0, 1.5 * scale, 1.9 * scale);
+      const snout = new THREE.Mesh(new THREE.BoxGeometry(0.5 * scale, 0.4 * scale, 0.6 * scale), furMat);
+      snout.position.set(0, 1.35 * scale, 2.5 * scale);
+      const pack = new THREE.Mesh(new THREE.BoxGeometry(1.1 * scale, 1.0 * scale, 0.7 * scale), armorMat);
+      pack.position.set(0, 1.7 * scale, -1.3 * scale);
+      const legGeo = new THREE.BoxGeometry(0.55 * scale, 1.2 * scale, 0.55 * scale);
+      [[-0.8, 1.1], [0.8, 1.1], [-0.8, -1.1], [0.8, -1.1]].forEach(([lx, lz]) => {
+        const leg = new THREE.Mesh(legGeo, armorMat);
+        leg.position.set(lx * scale, 0.6 * scale, lz * scale);
+        group.add(leg);
+      });
+      group.add(torso, head, snout, pack);
+      addEyes(0, 1.55 * scale, 2.45 * scale, 0.18 * scale);
+      break;
+    }
+    case 2: { // ENXAME DE DRONES GLACIAIS - núcleo pequeno + drones orbitantes
+      const coreMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.3, emissive: 0x38bdf8, emissiveIntensity: 0.4 });
+      const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.9 * scale, 0), coreMat);
+      core.position.y = 1.6 * scale;
+      group.add(core);
+      const droneMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.75, roughness: 0.25, emissive: 0x0ea5e9, emissiveIntensity: 0.6 });
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2;
+        const drone = new THREE.Mesh(new THREE.OctahedronGeometry(0.42 * scale, 0), droneMat);
+        drone.position.set(Math.cos(ang) * 2.0 * scale, 1.6 * scale + Math.sin(i) * 0.5 * scale, Math.sin(ang) * 2.0 * scale);
+        group.add(drone);
+      }
+      addEyes(0, 1.6 * scale, 0.7 * scale, 0.25 * scale);
+      break;
+    }
+    case 3: { // TITÃ DE GRANITO CONGELADO - gigante humanoide de rocha e gelo
+      const rockMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.95 });
+      const iceMat = new THREE.MeshStandardMaterial({ color: 0xa5f3fc, roughness: 0.3, transparent: true, opacity: 0.85 });
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(2.4 * scale, 2.6 * scale, 1.8 * scale), rockMat);
+      torso.position.y = 2.0 * scale;
+      const shoulderGeo = new THREE.BoxGeometry(1.0 * scale, 1.0 * scale, 1.0 * scale);
+      const shL = new THREE.Mesh(shoulderGeo, iceMat); shL.position.set(-1.6 * scale, 2.9 * scale, 0);
+      const shR = new THREE.Mesh(shoulderGeo, iceMat); shR.position.set(1.6 * scale, 2.9 * scale, 0);
+      const armGeo = new THREE.BoxGeometry(0.7 * scale, 1.9 * scale, 0.7 * scale);
+      const armL = new THREE.Mesh(armGeo, rockMat); armL.position.set(-1.6 * scale, 1.2 * scale, 0.2 * scale);
+      const armR = new THREE.Mesh(armGeo, rockMat); armR.position.set(1.6 * scale, 1.2 * scale, 0.2 * scale);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(1.1 * scale, 1.1 * scale, 1.0 * scale), rockMat);
+      head.position.set(0, 3.7 * scale, 0.1 * scale);
+      const crown = new THREE.Mesh(new THREE.ConeGeometry(0.9 * scale, 1.1 * scale, 5), iceMat);
+      crown.position.set(0, 4.5 * scale, 0);
+      group.add(torso, shL, shR, armL, armR, head, crown);
+      addEyes(0, 3.75 * scale, 0.6 * scale, 0.22 * scale);
+      break;
+    }
+    case 4: { // VERME DO LAGO SUBGLACIAL - corpo serpentino segmentado
+      const bodyMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.5, emissive: 0x134e4a, emissiveIntensity: 0.4 });
+      for (let i = 0; i < 7; i++) {
+        const segScale = 1 - i * 0.07;
+        const seg = new THREE.Mesh(new THREE.SphereGeometry(0.95 * scale * segScale, 12, 10), bodyMat);
+        seg.position.set(Math.sin(i * 0.8) * 1.1 * scale, 1.2 * scale + i * 0.05, 2.0 * scale - i * 1.5 * scale);
+        group.add(seg);
+      }
+      const jaw = new THREE.Mesh(new THREE.ConeGeometry(0.75 * scale, 1.6 * scale, 8), bodyMat);
+      jaw.rotation.x = Math.PI / 2;
+      jaw.position.set(0, 1.2 * scale, 2.9 * scale);
+      group.add(jaw);
+      addEyes(0, 1.6 * scale, 2.3 * scale, 0.35 * scale);
+      break;
+    }
+    case 5: { // SENTINELA AURORA-X - entidade cristalina flutuante
+      const crystalMat = new THREE.MeshStandardMaterial({ color: 0x34d399, metalness: 0.2, roughness: 0.1, emissive: 0x10b981, emissiveIntensity: 0.8, transparent: true, opacity: 0.9 });
+      const core = new THREE.Mesh(new THREE.OctahedronGeometry(1.6 * scale, 1), crystalMat);
+      core.position.y = 2.4 * scale;
+      group.add(core);
+      for (let i = 0; i < 4; i++) {
+        const shard = new THREE.Mesh(new THREE.ConeGeometry(0.4 * scale, 1.6 * scale, 4), crystalMat);
+        const ang = (i / 4) * Math.PI * 2;
+        shard.position.set(Math.cos(ang) * 2.0 * scale, 2.4 * scale, Math.sin(ang) * 2.0 * scale);
+        shard.lookAt(0, 2.4 * scale, 0);
+        group.add(shard);
+      }
+      addEyes(0, 2.4 * scale, 1.5 * scale, 0.3 * scale);
+      break;
+    }
+    case 6: { // GUARDIÃO DO ÚLTIMO CARRIL - golem blindado com motivos ferroviários
+      const steel = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.8, roughness: 0.3 });
+      const crimson = new THREE.MeshStandardMaterial({ color: 0x991b1b, metalness: 0.5, roughness: 0.4 });
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(2.2 * scale, 2.4 * scale, 2.0 * scale), steel);
+      torso.position.y = 2.1 * scale;
+      const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(1.4 * scale, 1.4 * scale, 0.3 * scale), crimson);
+      chestPlate.position.set(0, 2.2 * scale, 1.05 * scale);
+      const wheelGeo = new THREE.CylinderGeometry(0.6 * scale, 0.6 * scale, 0.3 * scale, 14);
+      [[-1.3, 0.8], [1.3, 0.8], [-1.3, -0.8], [1.3, -0.8]].forEach(([wx, wy]) => {
+        const w = new THREE.Mesh(wheelGeo, crimson);
+        w.rotation.z = Math.PI / 2;
+        w.position.set(wx * scale, wy * scale + 1.2 * scale, 1.0 * scale);
+        group.add(w);
+      });
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.9 * scale, 0.8 * scale, 0.8 * scale), steel);
+      head.position.set(0, 3.6 * scale, 0.3 * scale);
+      group.add(torso, chestPlate, head);
+      addEyes(0, 3.65 * scale, 0.75 * scale, 0.2 * scale);
+      break;
+    }
+    case 7: { // COLOSSO DA PONTE ORBITAL - mecanismo pesado sobre gelo irregular
+      const hull = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.35, emissive: 0x1e3a8a, emissiveIntensity: 0.3 });
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(2.6 * scale, 2.2 * scale, 2.4 * scale), hull);
+      torso.position.y = 2.6 * scale;
+      const legGeo = new THREE.CylinderGeometry(0.5 * scale, 0.7 * scale, 2.6 * scale, 10);
+      [[-1.3, -1.0], [1.3, -1.0], [-1.3, 1.0], [1.3, 1.0]].forEach(([lx, lz]) => {
+        const leg = new THREE.Mesh(legGeo, hull);
+        leg.position.set(lx * scale, 1.3 * scale, lz * scale);
+        group.add(leg);
+      });
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.85 * scale, 14, 12), hull);
+      head.position.set(0, 4.1 * scale, 0.6 * scale);
+      group.add(torso, head);
+      addEyes(0, 4.15 * scale, 1.25 * scale, 0.25 * scale);
+      break;
+    }
+    case 8: { // ARRAIA CÓSMICA DE GELO - forma achatada com asas largas
+      const rayMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.25, transparent: true, opacity: 0.88, emissive: 0x0369a1, emissiveIntensity: 0.5, side: THREE.DoubleSide });
+      const body = new THREE.Mesh(new THREE.ConeGeometry(1.8 * scale, 2.6 * scale, 4), rayMat);
+      body.rotation.x = Math.PI / 2;
+      body.position.y = 2.6 * scale;
+      const wingGeo = new THREE.ConeGeometry(2.6 * scale, 0.3 * scale, 3);
+      const wingL = new THREE.Mesh(wingGeo, rayMat);
+      wingL.rotation.z = Math.PI / 2;
+      wingL.position.set(-2.6 * scale, 2.6 * scale, 0);
+      const wingR = wingL.clone();
+      wingR.rotation.z = -Math.PI / 2;
+      wingR.position.x = 2.6 * scale;
+      const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.1 * scale, 0.25 * scale, 2.8 * scale, 8), rayMat);
+      tail.rotation.x = Math.PI / 2;
+      tail.position.set(0, 2.6 * scale, -2.5 * scale);
+      group.add(body, wingL, wingR, tail);
+      addEyes(0, 2.75 * scale, 1.1 * scale, 0.3 * scale);
+      break;
+    }
+    case 9: { // COLOSSO DE EUROPA - gigante de gelo cristalino
+      const iceMat = new THREE.MeshStandardMaterial({ color: 0xbae6fd, metalness: 0.1, roughness: 0.15, emissive: 0x0284c7, emissiveIntensity: 0.4, transparent: true, opacity: 0.92 });
+      const coreMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6, roughness: 0.3 });
+      const torso = new THREE.Mesh(new THREE.DodecahedronGeometry(1.9 * scale, 0), coreMat);
+      torso.position.y = 2.9 * scale;
+      const shellGeo = new THREE.IcosahedronGeometry(2.4 * scale, 0);
+      const shell = new THREE.Mesh(shellGeo, iceMat);
+      shell.position.y = 2.9 * scale;
+      const head = new THREE.Mesh(new THREE.OctahedronGeometry(1.0 * scale, 0), iceMat);
+      head.position.set(0, 4.9 * scale, 0.4 * scale);
+      group.add(torso, shell, head);
+      addEyes(0, 4.95 * scale, 1.1 * scale, 0.28 * scale);
+      break;
+    }
+    default: { // LEVIATÃ DO NÚCLEO DE EUROPA (Setor 10) - serpente marinha colossal
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0x075985, roughness: 0.4, emissive: 0x0c4a6e, emissiveIntensity: 0.5 });
+      const spikeMat = new THREE.MeshStandardMaterial({ color: 0xbae6fd, roughness: 0.2, emissive: 0x38bdf8, emissiveIntensity: 0.6 });
+      const head = new THREE.Mesh(new THREE.ConeGeometry(1.5 * scale, 3.2 * scale, 7), skinMat);
+      head.rotation.x = Math.PI / 2;
+      head.position.set(0, 3.2 * scale, 2.6 * scale);
+      const jawTop = new THREE.Mesh(new THREE.BoxGeometry(1.4 * scale, 0.3 * scale, 1.6 * scale), skinMat);
+      jawTop.position.set(0, 2.6 * scale, 3.6 * scale);
+      for (let i = 0; i < 8; i++) {
+        const segScale = 1 - i * 0.06;
+        const seg = new THREE.Mesh(new THREE.SphereGeometry(1.3 * scale * segScale, 14, 12), skinMat);
+        seg.position.set(Math.sin(i * 0.6) * 1.6 * scale, 2.9 * scale, 0.6 * scale - i * 2.1 * scale);
+        group.add(seg);
+        if (i % 2 === 0) {
+          const spike = new THREE.Mesh(new THREE.ConeGeometry(0.4 * scale * segScale, 1.1 * scale, 5), spikeMat);
+          spike.position.set(0, 3.9 * scale * segScale, 0.6 * scale - i * 2.1 * scale);
+          group.add(spike);
+        }
+      }
+      group.add(head, jawTop);
+      addEyes(0, 3.4 * scale, 3.9 * scale, 0.4 * scale);
+      break;
+    }
+  }
+
+  group.traverse(obj => { if (obj.isMesh) { obj.castShadow = true; obj.receiveShadow = true; } });
+  return group;
+}
+
 function spawnStageBoss(stage) {
   gameState.bossActive = true;
   window.soundFX.bossRoar();
 
   const isFinal = stage.id === 10;
-  const scale = isFinal ? 3.2 : 2.1;
-  const bossGroup = new THREE.Group();
-
-  const bodyMat = new THREE.MeshStandardMaterial({
-    color: isFinal ? 0x0284c7 : 0x334155,
-    emissive: isFinal ? 0x0369a1 : 0x7f1d1d,
-    roughness: 0.35
-  });
-  const core = new THREE.Mesh(new THREE.BoxGeometry(2.6 * scale, 2.2 * scale, 3.4 * scale), bodyMat);
-  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-  const eye1 = new THREE.Mesh(new THREE.BoxGeometry(0.4 * scale, 0.3 * scale, 0.3 * scale), eyeMat);
-  eye1.position.set(-0.6 * scale, 0.4 * scale, 1.7 * scale);
-  const eye2 = eye1.clone();
-  eye2.position.x = 0.6 * scale;
-
-  bossGroup.add(core, eye1, eye2);
-  bossGroup.position.set(0, 2.8 * scale * 0.5, 22);
+  const scale = isFinal ? 1.5 : 1.0;
+  const bossGroup = buildCreature(stage.id, scale);
+  bossGroup.position.set(0, 0, 22);
   scene.add(bossGroup);
 
   const mult = activeRoom?.diff === 'brutal' ? 1.6 : (activeRoom?.diff === 'hard' ? 1.3 : 1);
@@ -850,6 +1113,38 @@ function updateGame(dt) {
   const shakeAmp = stage.tracks ? 0.015 : 0.075;
   trainGroup.position.y = Math.sin(performance.now() * 0.025) * shakeAmp;
   trainGroup.rotation.z = stage.tracks ? 0 : Math.sin(performance.now() * 0.018) * 0.022;
+
+  // Luz da fornalha a tremeluzir com o calor
+  if (furnaceLight) {
+    const flicker = 1.3 + Math.sin(performance.now() * 0.012) * 0.3 + Math.random() * 0.15;
+    furnaceLight.intensity = flicker * (gameState.coalFuel > 0 ? 1 : 0.35);
+    furnaceMesh.material.emissiveIntensity = 0.6 + flicker * 0.25;
+  }
+
+  // Deriva da neve contínua (intensifica-se durante nevascas)
+  if (snowPoints) {
+    const arr = snowPoints.geometry.attributes.position.array;
+    const windX = gameState.blizzard ? 7.5 : 1.2;
+    const fallMul = gameState.blizzard ? 2.4 : 1;
+    for (let i = 0; i < snowVelocities.length; i++) {
+      arr[i * 3] += windX * dt;
+      arr[i * 3 + 1] -= snowVelocities[i] * fallMul * dt;
+      if (arr[i * 3 + 1] < -1) {
+        arr[i * 3 + 1] = 38 + Math.random() * 6;
+        arr[i * 3] = player.pos.x + (Math.random() - 0.5) * 90;
+        arr[i * 3 + 2] = player.pos.z + (Math.random() - 0.5) * 90;
+      }
+    }
+    snowPoints.geometry.attributes.position.needsUpdate = true;
+    snowPoints.position.set(0, 0, 0);
+    snowPoints.material.opacity = gameState.blizzard ? 0.95 : 0.6;
+  }
+
+  // Ondulação suave da aurora (Setor 5/6)
+  if (auroraMesh && auroraMesh.visible) {
+    auroraMesh.rotation.z = Math.sin(performance.now() * 0.0003) * 0.05;
+    auroraMesh.material.opacity = 0.18 + Math.sin(performance.now() * 0.0007) * 0.08;
+  }
 
   // Movimento do Jogador em 1.ª Pessoa sobre o Comboio
   const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
