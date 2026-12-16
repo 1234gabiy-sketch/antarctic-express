@@ -49,5 +49,5 @@ test("Configuração de IA usa variáveis de ambiente e nunca inclui segredo no 
 });
 
 test("Extrai JSON mesmo quando o fornecedor envolve a resposta em bloco de código", () => {
-  assert.deepEqual(extractJSON('```json\\n{"ok":true}\\n```'), { ok: true });
+  assert.deepEqual(extractJSON('' + "```json\\n" + '{"ok":true}' + "\\n```"), { ok: true });
 });
