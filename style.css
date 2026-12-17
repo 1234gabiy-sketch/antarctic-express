@@ -34,6 +34,8 @@ body, html {
   height: 100%;
   display: block;
   z-index: 1;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }
 
 .hidden {

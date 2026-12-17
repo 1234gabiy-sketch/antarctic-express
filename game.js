@@ -1,33 +1,32 @@
-// ANTARCTIC EXPRESS: RUMO A EUROPA - Motor 3D e Lógica Completa
+// ANTARCTIC EXPRESS: RUMO A EUROPA - Motor 2D Lateral (Canvas, pixel art) + Lógica de Jogo
+// Vista: terceira pessoa, lateral, com perspetiva ligeiramente de cima (parede atrás/acima, chão em baixo)
 
 const STAGES = [
-  { id: 1, name: "SETOR 1: ESTAÇÃO MCMURDO", tracks: true, boss: "URSO POLAR CIBERNÉTICO", sky: 0x1e3a5f, fog: 0x93c5fd, ground: 0xe2e8f0 },
-  { id: 2, name: "SETOR 2: PLANÍCIE DE ROSS", tracks: true, boss: "ENXAME DE DRONES GLACIAIS", sky: 0x1d4ed8, fog: 0xbfdbfe, ground: 0xf1f5f9 },
-  { id: 3, name: "SETOR 3: MONTES TRANSANTÁRTICOS", tracks: true, boss: "TITÃ DE GRANITO CONGELADO", sky: 0x0f172a, fog: 0x64748b, ground: 0xcbd5e1 },
-  { id: 4, name: "SETOR 4: ABISMO VOSTOK", tracks: true, boss: "VERME DO LAGO SUBGLACIAL", sky: 0x090d16, fog: 0x334155, ground: 0x94a3b8 },
-  { id: 5, name: "SETOR 5: AURORA MAGNÉTICA", tracks: true, boss: "SENTINELA AURORA-X", sky: 0x064e3b, fog: 0x34d399, ground: 0xd1fae5 },
-  { id: 6, name: "SETOR 6: CÂNION DO FIM DO MUNDO", tracks: true, boss: "GUARDIÃO DO ÚLTIMO CARRIL", sky: 0x31102f, fog: 0xf472b6, ground: 0xe2e8f0 },
-  { id: 7, name: "SETOR 7: PONTE DE GELO INTERPLANETÁRIA", tracks: false, boss: "COLOSSO DA PONTE ORBITAL", sky: 0x1e1b4b, fog: 0x818cf8, ground: 0xa5f3fc },
-  { id: 8, name: "SETOR 8: MAR CONGELADO DE JÚPITER", tracks: false, boss: "ARRAIA CÓSMICA DE GELO", sky: 0x451a03, fog: 0xfb923c, ground: 0xfed7aa },
-  { id: 9, name: "SETOR 9: CROSTA EXTERIOR DE EUROPA", tracks: false, boss: "COLOSSO DE EUROPA", sky: 0x172554, fog: 0x38bdf8, ground: 0xbae6fd },
-  { id: 10, name: "SETOR 10: TÚNEL ABISSAL DE EUROPA", tracks: false, boss: "LEVIATÃ DO NÚCLEO DE EUROPA", sky: 0x020617, fog: 0x0ea5e9, ground: 0x0f172a, tunnel: true }
+  { id: 1, name: "SETOR 1: ESTAÇÃO MCMURDO", tracks: true, boss: "URSO POLAR CIBERNÉTICO", sky: "#1e3a5f", ground: "#9fb4c9" },
+  { id: 2, name: "SETOR 2: PLANÍCIE DE ROSS", tracks: true, boss: "ENXAME DE DRONES GLACIAIS", sky: "#1d4ed8", ground: "#b7c6d9" },
+  { id: 3, name: "SETOR 3: MONTES TRANSANTÁRTICOS", tracks: true, boss: "TITÃ DE GRANITO CONGELADO", sky: "#334155", ground: "#8fa0b3" },
+  { id: 4, name: "SETOR 4: ABISMO VOSTOK", tracks: true, boss: "VERME DO LAGO SUBGLACIAL", sky: "#172033", ground: "#5c6c80" },
+  { id: 5, name: "SETOR 5: AURORA MAGNÉTICA", tracks: true, boss: "SENTINELA AURORA-X", sky: "#07362b", ground: "#7fae95", aurora: true },
+  { id: 6, name: "SETOR 6: CÂNION DO FIM DO MUNDO", tracks: true, boss: "GUARDIÃO DO ÚLTIMO CARRIL", sky: "#3a1030", ground: "#b98fae", aurora: true },
+  { id: 7, name: "SETOR 7: PONTE DE GELO INTERPLANETÁRIA", tracks: false, boss: "COLOSSO DA PONTE ORBITAL", sky: "#1e1b4b", ground: "#a6b3e8" },
+  { id: 8, name: "SETOR 8: MAR CONGELADO DE JÚPITER", tracks: false, boss: "ARRAIA CÓSMICA DE GELO", sky: "#452007", ground: "#e0ad7a" },
+  { id: 9, name: "SETOR 9: CROSTA EXTERIOR DE EUROPA", tracks: false, boss: "COLOSSO DE EUROPA", sky: "#172554", ground: "#8fc3e8" },
+  { id: 10, name: "SETOR 10: TÚNEL ABISSAL DE EUROPA", tracks: false, boss: "LEVIATÃ DO NÚCLEO DE EUROPA", sky: "#020617", ground: "#123049", tunnel: true }
 ];
+
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+function lerp(a, b, t) { return a + (b - a) * t; }
 
 // Estado Global do Utilizador e Definições
 let currentUser = null;
 let authMode = 'login';
-let settings = {
-  sound: true,
-  controls: 'auto',
-  gameMode: 'campaign',
-  sensitivity: 5
-};
+let settings = { sound: true, controls: 'auto', gameMode: 'campaign', sensitivity: 5 };
 
 let avatarConfig = {
-  head: '#f5cd30',
-  torso: '#0d69ac',
-  arms: '#f5cd30',
-  legs: '#4b974b',
+  head: '#c98a6b',   // tom de pele
+  torso: '#8f2f3d',  // cor do casaco (rampa "cloth")
+  arms: '#5fa8c9',   // tom dos óculos de neve (rampa "ice")
+  legs: '#6b4532',   // cor das calças/botas (rampa "leather")
   hat: 'ushanka'
 };
 
@@ -38,54 +37,141 @@ let mockRooms = [
   { code: '774120', name: 'Caçadores de Europa', diff: 'hard', pvp: 'on', mod: 'blizzard', players: ['ProRobloxPT'] }
 ];
 
-// Variáveis 3D e Gameplay
-let scene, camera, renderer, clock;
-let previewScene, previewCamera, previewRenderer, previewAvatarMesh;
-let editorScene, editorCamera, editorRenderer, editorAvatarMesh;
+// ==================== CARREGAMENTO DE SPRITES (gerados no Pixelwright) ====================
+const SPRITE_BASE = 'assets/sprites/maquinista/';
+const ANIM_FRAMES = {
+  idle: 4, walk: 11, jump: 4, shoot: 5
+};
+const rawSprites = {}; // nome -> [Image,...]
+const spriteLoadPromises = [];
 
-let gameState = {
-  running: false,
-  paused: false,
-  mode: 'solo',
-  stageIndex: 0,
-  stageProgress: 0,
-  trainSpeed: 28,
-  trainHp: 100,
-  maxTrainHp: 100,
-  coalFuel: 75,
-  playerHp: 100,
-  coalItems: 4,
-  scrapItems: 3,
-  weaponIndex: 0,
-  weaponLevel: 1,
-  kills: 0,
-  blizzard: false,
-  bossActive: false,
-  boss: null,
-  enemies: [],
-  pickups: [],
-  projectiles: [],
-  teammates: []
+Object.entries(ANIM_FRAMES).forEach(([anim, count]) => {
+  rawSprites[anim] = [];
+  for (let i = 0; i < count; i++) {
+    const img = new Image();
+    const p = new Promise(res => { img.onload = res; img.onerror = res; });
+    img.src = `${SPRITE_BASE}${anim}_${String(i).padStart(2, '0')}.png`;
+    rawSprites[anim].push(img);
+    spriteLoadPromises.push(p);
+  }
+});
+
+const bgImage = new Image();
+spriteLoadPromises.push(new Promise(res => { bgImage.onload = res; bgImage.onerror = res; }));
+bgImage.src = 'assets/scene/vagao_background.png';
+
+// Rampas de cor originais do pixel art (para recoloração por canvas, cores aproximadas em RGB)
+const RAMPS = {
+  cloth: [[90, 31, 46], [143, 47, 61], [196, 72, 63]],   // casaco (torso/braço/manga)
+  leather: [[62, 42, 34], [107, 69, 50]],                 // calças, botas e capuz
+  ice: [[42, 106, 143], [95, 168, 201], [169, 220, 239]], // óculos de neve
+  skin: [[140, 90, 74], [201, 138, 107], [236, 192, 160]] // pele
 };
 
-// Controlos Jogador
+function hexToRgb(hex) {
+  const n = parseInt(hex.replace('#', ''), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+// Deriva uma rampa de tons a partir de uma cor base, mantendo o contraste relativo da rampa original
+function deriveRamp(baseHex, originalRamp) {
+  const base = hexToRgb(baseHex);
+  const mid = originalRamp[Math.floor(originalRamp.length / 2)];
+  return originalRamp.map(step => {
+    const factor = (step[0] + step[1] + step[2]) / (mid[0] + mid[1] + mid[2] || 1);
+    return [
+      clamp(Math.round(base[0] * factor), 0, 255),
+      clamp(Math.round(base[1] * factor), 0, 255),
+      clamp(Math.round(base[2] * factor), 0, 255)
+    ];
+  });
+}
+
+function colorDist(a, b) {
+  return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+}
+
+// Recolore um frame (Image) trocando pixels de cada rampa reconhecida pela rampa derivada da cor escolhida
+function recolorFrame(img, cfg) {
+  const off = document.createElement('canvas');
+  off.width = img.width || 32;
+  off.height = img.height || 32;
+  const ictx = off.getContext('2d');
+  if (!img.complete || img.naturalWidth === 0) return off;
+  ictx.drawImage(img, 0, 0);
+  const data = ictx.getImageData(0, 0, off.width, off.height);
+  const px = data.data;
+
+  const clothRamp = deriveRamp(cfg.torso, RAMPS.cloth);
+  const leatherRamp = deriveRamp(cfg.legs, RAMPS.leather);
+  const iceRamp = deriveRamp(cfg.arms, RAMPS.ice);
+  const skinRamp = deriveRamp(cfg.head, RAMPS.skin);
+
+  for (let i = 0; i < px.length; i += 4) {
+    if (px[i + 3] === 0) continue;
+    const cur = [px[i], px[i + 1], px[i + 2]];
+    let best = null, bestDist = 26, bestRamp = null, bestIdx = -1;
+    [[RAMPS.cloth, clothRamp], [RAMPS.leather, leatherRamp], [RAMPS.ice, iceRamp], [RAMPS.skin, skinRamp]].forEach(([orig, derived]) => {
+      orig.forEach((step, idx) => {
+        const d = colorDist(cur, step);
+        if (d < bestDist) { bestDist = d; bestRamp = derived; bestIdx = idx; }
+      });
+    });
+    if (bestRamp) {
+      px[i] = bestRamp[bestIdx][0];
+      px[i + 1] = bestRamp[bestIdx][1];
+      px[i + 2] = bestRamp[bestIdx][2];
+    }
+  }
+  ictx.putImageData(data, 0, 0);
+  return off;
+}
+
+let tintedCache = {}; // "anim_i" -> canvas, invalidado quando o avatar muda
+function invalidateTint() { tintedCache = {}; }
+function getTintedFrame(anim, i) {
+  const key = anim + '_' + i;
+  if (!tintedCache[key]) {
+    tintedCache[key] = recolorFrame(rawSprites[anim][i], avatarConfig);
+  }
+  return tintedCache[key];
+}
+
+// ==================== MOTOR 2D E ESTADO DE JOGO ====================
+let canvas, ctx;
+let previewCanvas, previewCtx, editorCanvas, editorCtx;
+let lastTime = 0;
+let bgScrollX = 0;
+
+let gameState = {
+  running: false, paused: false, mode: 'solo',
+  stageIndex: 0, stageProgress: 0,
+  trainSpeed: 90, trainHp: 100, maxTrainHp: 100,
+  coalFuel: 75, playerHp: 100,
+  coalItems: 4, scrapItems: 3,
+  weaponIndex: 0, weaponLevel: 1,
+  kills: 0, blizzard: false,
+  bossActive: false, boss: null,
+  enemies: [], pickups: [], projectiles: [], teammates: []
+};
+
 const player = {
-  pos: new THREE.Vector3(0, 2.3, 2),
-  vel: new THREE.Vector3(),
-  yaw: 0,
-  pitch: 0,
+  x: 0.5, // 0..1 posição relativa no convés (horizontal)
+  y: 0,   // deslocamento vertical (salto)
+  vy: 0,
   onGround: true,
+  facing: 1, // 1 direita, -1 esquerda
+  anim: 'idle',
+  frame: 0,
+  frameTimer: 0,
+  moving: false,
   keys: {},
   joyX: 0,
-  joyY: 0,
   firing: false,
   fireCooldown: 0
 };
 
-let trainGroup, furnaceMesh, wheelMeshes = [], trackMeshes = [], tunnelGroup;
-let jupiterBackdrop;
-let snowPoints, snowVelocities, headlampLight, furnaceLight, auroraMesh;
-let groundGeo, groundBaseY = [];
+const FURNACE_X = 0.12; // posição relativa da fornalha no convés
 
 // ==================== AUTENTICAÇÃO E PERSISTÊNCIA ====================
 function switchAuthTab(mode) {
@@ -107,26 +193,18 @@ function handleAuthSubmit() {
 
   const db = JSON.parse(localStorage.getItem('ae_users') || '{}');
   if (authMode === 'register') {
-    if (db[user]) {
-      err.textContent = 'Esse nome de maquinista já existe!';
-      return;
-    }
+    if (db[user]) { err.textContent = 'Esse nome de maquinista já existe!'; return; }
     db[user] = { pass, avatar: avatarConfig };
     localStorage.setItem('ae_users', JSON.stringify(db));
   } else {
-    if (!db[user] || db[user].pass !== pass) {
-      err.textContent = 'Conta não encontrada ou palavra-passe incorreta!';
-      return;
-    }
+    if (!db[user] || db[user].pass !== pass) { err.textContent = 'Conta não encontrada ou palavra-passe incorreta!'; return; }
     if (db[user].avatar) avatarConfig = db[user].avatar;
   }
-
   loginSuccess(user);
 }
 
 function quickGuestLogin() {
-  const guestName = 'Maquinista_' + Math.floor(100 + Math.random() * 899);
-  loginSuccess(guestName);
+  loginSuccess('Maquinista_' + Math.floor(100 + Math.random() * 899));
 }
 
 function loginSuccess(username) {
@@ -144,98 +222,20 @@ function logoutUser() {
   document.getElementById('auth-screen').classList.remove('hidden');
 }
 
-// ==================== CONSTRUTOR DE AVATAR ESTILO ROBLOX R6 ====================
-function buildBlockyAvatar(cfg, nameTag = '') {
-  const group = new THREE.Group();
-
-  const matHead = new THREE.MeshStandardMaterial({ color: cfg.head, roughness: 0.4 });
-  const matTorso = new THREE.MeshStandardMaterial({ color: cfg.torso, roughness: 0.5 });
-  const matArms = new THREE.MeshStandardMaterial({ color: cfg.arms, roughness: 0.45 });
-  const matLegs = new THREE.MeshStandardMaterial({ color: cfg.legs, roughness: 0.6 });
-
-  // Pernas
-  const legGeo = new THREE.BoxGeometry(0.45, 0.9, 0.45);
-  const leftLeg = new THREE.Mesh(legGeo, matLegs);
-  leftLeg.position.set(-0.24, 0.45, 0);
-  const rightLeg = new THREE.Mesh(legGeo, matLegs);
-  rightLeg.position.set(0.24, 0.45, 0);
-
-  // Tronco
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.95, 0.48), matTorso);
-  torso.position.set(0, 1.38, 0);
-
-  // Braços
-  const armGeo = new THREE.BoxGeometry(0.42, 0.9, 0.42);
-  const leftArm = new THREE.Mesh(armGeo, matArms);
-  leftArm.position.set(-0.72, 1.38, 0);
-  const rightArm = new THREE.Mesh(armGeo, matArms);
-  rightArm.position.set(0.72, 1.38, 0);
-
-  // Cabeça clássica cilíndrica/bloco
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.58, 0.58), matHead);
-  head.position.set(0, 2.18, 0);
-
-  // Olhos e Sorriso Clássico Roblox
-  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
-  const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.04), eyeMat);
-  eyeL.position.set(-0.13, 2.23, 0.3);
-  const eyeR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.04), eyeMat);
-  eyeR.position.set(0.13, 2.23, 0.3);
-  const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.05, 0.04), eyeMat);
-  mouth.position.set(0, 2.06, 0.3);
-
-  group.add(leftLeg, rightLeg, torso, leftArm, rightArm, head, eyeL, eyeR, mouth);
-
-  // Chapéus
-  if (cfg.hat === 'ushanka') {
-    const hat = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.35, 0.68), new THREE.MeshStandardMaterial({ color: 0x475569 }));
-    hat.position.set(0, 2.48, 0);
-    group.add(hat);
-  } else if (cfg.hat === 'conductor') {
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.25, 0.66), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
-    cap.position.set(0, 2.5, 0);
-    const brim = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.06, 0.3), new THREE.MeshStandardMaterial({ color: 0x020617 }));
-    brim.position.set(0, 2.38, 0.35);
-    group.add(cap, brim);
-  } else if (cfg.hat === 'visor') {
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.16, 0.15), new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7 }));
-    visor.position.set(0, 2.23, 0.28);
-    group.add(visor);
-  }
-
-  group.traverse(obj => { if (obj.isMesh) obj.castShadow = true; });
-  return group;
-}
-
+// ==================== PRÉ-VISUALIZAÇÃO DO AVATAR (sprite 2D recolorido) ====================
 function initAvatarPreviews() {
   const menuContainer = document.getElementById('avatar-preview-container');
-  if (!previewRenderer && menuContainer) {
-    previewScene = new THREE.Scene();
-    previewCamera = new THREE.PerspectiveCamera(45, menuContainer.clientWidth / 240, 0.1, 50);
-    previewCamera.position.set(0, 1.5, 3.6);
-    previewRenderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
-    previewRenderer.setSize(menuContainer.clientWidth || 280, 240);
+  if (menuContainer && !previewCanvas) {
+    previewCanvas = document.createElement('canvas');
+    previewCanvas.width = 160; previewCanvas.height = 200;
+    previewCanvas.style.width = '100%';
+    previewCanvas.style.imageRendering = 'pixelated';
+    previewCtx = previewCanvas.getContext('2d');
+    previewCtx.imageSmoothingEnabled = false;
     menuContainer.innerHTML = '';
-    menuContainer.appendChild(previewRenderer.domElement);
-
-    const light = new THREE.DirectionalLight(0xffffff, 1.3);
-    light.position.set(2, 4, 3);
-    previewScene.add(light, new THREE.AmbientLight(0x94a3b8, 0.8));
+    menuContainer.appendChild(previewCanvas);
   }
-  refreshAvatarMeshes();
-}
-
-function refreshAvatarMeshes() {
-  if (previewScene) {
-    if (previewAvatarMesh) previewScene.remove(previewAvatarMesh);
-    previewAvatarMesh = buildBlockyAvatar(avatarConfig);
-    previewScene.add(previewAvatarMesh);
-  }
-  if (editorScene) {
-    if (editorAvatarMesh) editorScene.remove(editorAvatarMesh);
-    editorAvatarMesh = buildBlockyAvatar(avatarConfig);
-    editorScene.add(editorAvatarMesh);
-  }
+  invalidateTint();
 }
 
 function openAvatarModal() {
@@ -247,20 +247,17 @@ function openAvatarModal() {
   document.getElementById('av-hat').value = avatarConfig.hat;
 
   const box = document.getElementById('avatar-editor-preview');
-  if (!editorRenderer) {
-    editorScene = new THREE.Scene();
-    editorCamera = new THREE.PerspectiveCamera(45, (box.clientWidth || 260) / 240, 0.1, 50);
-    editorCamera.position.set(0, 1.5, 3.6);
-    editorRenderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
-    editorRenderer.setSize(box.clientWidth || 260, 240);
+  if (box && !editorCanvas) {
+    editorCanvas = document.createElement('canvas');
+    editorCanvas.width = 220; editorCanvas.height = 240;
+    editorCanvas.style.width = '100%';
+    editorCanvas.style.imageRendering = 'pixelated';
+    editorCtx = editorCanvas.getContext('2d');
+    editorCtx.imageSmoothingEnabled = false;
     box.innerHTML = '';
-    box.appendChild(editorRenderer.domElement);
-
-    const light = new THREE.DirectionalLight(0xffffff, 1.4);
-    light.position.set(2, 4, 3);
-    editorScene.add(light, new THREE.AmbientLight(0x94a3b8, 0.8));
+    box.appendChild(editorCanvas);
   }
-  refreshAvatarMeshes();
+  invalidateTint();
 }
 
 function updateAvatarColors() {
@@ -269,7 +266,7 @@ function updateAvatarColors() {
   avatarConfig.arms = document.getElementById('av-arms').value;
   avatarConfig.legs = document.getElementById('av-legs').value;
   avatarConfig.hat = document.getElementById('av-hat').value;
-  refreshAvatarMeshes();
+  invalidateTint();
 }
 
 function saveAvatarAndClose() {
@@ -281,6 +278,41 @@ function saveAvatarAndClose() {
   closeAllModals();
 }
 
+function drawAvatarAccessory(targetCtx, cx, cy, scale) {
+  // O dropdown de chapéu desenha um pequeno acessório extra sobre a cabeça, já que o sprite base inclui o capuz
+  targetCtx.save();
+  targetCtx.translate(cx, cy);
+  if (avatarConfig.hat === 'conductor') {
+    targetCtx.fillStyle = '#1e293b';
+    targetCtx.fillRect(-6 * scale, -46 * scale, 14 * scale, 4 * scale);
+  } else if (avatarConfig.hat === 'visor') {
+    targetCtx.fillStyle = '#7dd3fc';
+    targetCtx.globalAlpha = 0.55;
+    targetCtx.fillRect(-4 * scale, -40 * scale, 12 * scale, 3 * scale);
+  }
+  targetCtx.restore();
+}
+
+function renderAvatarPreview(targetCtx, canvasEl, t) {
+  if (!targetCtx) return;
+  targetCtx.clearRect(0, 0, canvasEl.width, canvasEl.height);
+  const grad = targetCtx.createLinearGradient(0, 0, 0, canvasEl.height);
+  grad.addColorStop(0, '#0f2942');
+  grad.addColorStop(1, '#1b3a57');
+  targetCtx.fillStyle = grad;
+  targetCtx.fillRect(0, 0, canvasEl.width, canvasEl.height);
+
+  const frameIdx = Math.floor((t / 400) % ANIM_FRAMES.idle);
+  const sprite = getTintedFrame('idle', frameIdx);
+  const scale = Math.floor(canvasEl.width / 40);
+  const dw = 32 * scale, dh = 32 * scale;
+  const dx = (canvasEl.width - dw) / 2;
+  const dy = canvasEl.height - dh - 10;
+  targetCtx.imageSmoothingEnabled = false;
+  targetCtx.drawImage(sprite, dx, dy, dw, dh);
+  drawAvatarAccessory(targetCtx, canvasEl.width / 2, dy + dh, scale / 4);
+}
+
 // ==================== MENUS E MULTIJOGADOR ====================
 function closeAllModals() {
   ['play-modal', 'mp-hub-modal', 'mp-lobby-modal', 'avatar-modal', 'settings-modal', 'howto-modal'].forEach(id => {
@@ -288,15 +320,8 @@ function closeAllModals() {
   });
 }
 
-function openPlayModal() {
-  closeAllModals();
-  document.getElementById('play-modal').classList.remove('hidden');
-}
-
-function openHowToModal() {
-  closeAllModals();
-  document.getElementById('howto-modal').classList.remove('hidden');
-}
+function openPlayModal() { closeAllModals(); document.getElementById('play-modal').classList.remove('hidden'); }
+function openHowToModal() { closeAllModals(); document.getElementById('howto-modal').classList.remove('hidden'); }
 
 let settingsReturnTarget = 'menu';
 function openSettingsModal(from) {
@@ -304,10 +329,7 @@ function openSettingsModal(from) {
   closeAllModals();
   document.getElementById('settings-modal').classList.remove('hidden');
 }
-
-function closeSettingsModal() {
-  document.getElementById('settings-modal').classList.add('hidden');
-}
+function closeSettingsModal() { document.getElementById('settings-modal').classList.add('hidden'); }
 
 function applySettings() {
   settings.sound = document.getElementById('set-sound').checked;
@@ -322,11 +344,8 @@ function updateControlVisibility() {
   const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
   const showMobile = settings.controls === 'mobile' || (settings.controls === 'auto' && isTouch);
   const mobEl = document.getElementById('mobile-controls');
-  if (gameState.running && showMobile) {
-    mobEl.classList.remove('hidden');
-  } else {
-    mobEl.classList.add('hidden');
-  }
+  if (gameState.running && showMobile) mobEl.classList.remove('hidden');
+  else mobEl.classList.add('hidden');
 }
 
 function openMultiplayerHub() {
@@ -383,8 +402,7 @@ function joinRoomByCode() {
   }
   let room = mockRooms.find(r => r.code === code);
   if (!room) {
-    // Cria sala correspondente ao código válido inserido para permitir teste imediato
-    room = { code, name: 'Comboio #' + code, diff: 'normal', pvp: 'off', mod: 'standard', players: ['Anfitrião_' + code.slice(0,2), currentUser] };
+    room = { code, name: 'Comboio #' + code, diff: 'normal', pvp: 'off', mod: 'standard', players: ['Anfitrião_' + code.slice(0, 2), currentUser] };
     mockRooms.push(room);
   } else if (!room.players.includes(currentUser)) {
     room.players.push(currentUser);
@@ -402,238 +420,35 @@ function enterLobby(code) {
   document.getElementById('lobby-room-code').textContent = activeRoom.code;
   document.getElementById('lobby-diff-badge').textContent = activeRoom.diff.toUpperCase();
   document.getElementById('lobby-pvp-status').textContent = 'PvP: ' + (activeRoom.pvp === 'on' ? 'Ativado' : 'Desativado');
-  document.getElementById('lobby-mod-status').textContent = 'Modificador: ' + activeRoom.mod;
-
-  const list = document.getElementById('lobby-players-list');
-  list.innerHTML = '';
-  activeRoom.players.forEach((p, idx) => {
-    const slot = document.createElement('div');
-    slot.className = 'player-slot';
-    slot.innerHTML = `<span>🧱 ${p}</span><span style="color:#22c55e">${idx === 0 ? 'ANFITRIÃO' : 'PRONTO'}</span>`;
-    list.appendChild(slot);
-  });
+  document.getElementById('lobby-mod-status').textContent = 'Modo: ' + activeRoom.mod;
+  const grid = document.getElementById('lobby-players-list');
+  grid.innerHTML = activeRoom.players.map(p => `<div class="glass-panel" style="padding:10px;text-align:center">${p}</div>`).join('');
 }
 
 function leaveLobby() {
   activeRoom = null;
-  openMultiplayerHub();
+  closeAllModals();
+  document.getElementById('mp-hub-modal').classList.remove('hidden');
 }
 
-function startSoloGame() {
-  activeRoom = null;
-  launchGame('solo');
-}
-
-function launchMultiplayerMatch() {
-  launchGame('multiplayer');
-}
-
-// ==================== MOTOR 3D DO COMBOIO E MUNDO ====================
-function init3DWorld() {
-  const canvas = document.getElementById('game-canvas');
-  scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 450);
-
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.shadowMap.enabled = true;
-
-  clock = new THREE.Clock();
-
-  // Iluminação Cinematográfica
-  const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.9);
-  scene.add(hemiLight);
-
-  const dirLight = new THREE.DirectionalLight(0xffffff, 1.35);
-  dirLight.position.set(35, 60, 25);
-  dirLight.castShadow = true;
-  scene.add(dirLight);
-
-  // Júpiter gigante no horizonte (rota surreal sem sair da atmosfera gelada) - textura de faixas geradas em canvas
-  const jupCanvas = document.createElement('canvas');
-  jupCanvas.width = 64; jupCanvas.height = 256;
-  const jctx = jupCanvas.getContext('2d');
-  const bandColors = ['#8a5a2b', '#c98a4b', '#e3b07a', '#a9693a', '#d9a05f', '#7a4824', '#e8c69a', '#9c6436'];
-  let by = 0;
-  while (by < 256) {
-    const bh = 10 + Math.random() * 28;
-    jctx.fillStyle = bandColors[Math.floor(Math.random() * bandColors.length)];
-    jctx.fillRect(0, by, 64, bh);
-    by += bh;
-  }
-  const jupTex = new THREE.CanvasTexture(jupCanvas);
-  jupTex.wrapS = THREE.RepeatWrapping;
-  const jupGeo = new THREE.SphereGeometry(55, 32, 32);
-  const jupMat = new THREE.MeshStandardMaterial({ map: jupTex, emissive: 0x78350f, emissiveIntensity: 0.15, roughness: 0.75 });
-  jupiterBackdrop = new THREE.Mesh(jupGeo, jupMat);
-  jupiterBackdrop.position.set(60, 85, -240);
-  jupiterBackdrop.rotation.z = 0.35;
-  scene.add(jupiterBackdrop);
-
-  // Aurora Boreal surreal (Setor 5+) - plano emissivo semitransparente ondulante
-  const auroraGeo = new THREE.PlaneGeometry(220, 70, 24, 6);
-  const auroraMat = new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
-  auroraMesh = new THREE.Mesh(auroraGeo, auroraMat);
-  auroraMesh.position.set(0, 70, -160);
-  auroraMesh.visible = false;
-  scene.add(auroraMesh);
-
-  // Solo Infinito (geometria com segmentos suficientes para deformação em gelo irregular)
-  groundGeo = new THREE.PlaneGeometry(500, 600, 48, 60);
-  groundGeo.rotateX(-Math.PI / 2);
-  groundBaseY = groundGeo.attributes.position.array.slice(); // snapshot da base plana
-  const groundMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.85 });
-  const ground = new THREE.Mesh(groundGeo, groundMat);
-  ground.receiveShadow = true;
-  ground.name = 'groundMesh';
-  scene.add(ground);
-
-  // Neve contínua (partículas) - intensifica-se durante nevascas
-  const snowCount = 900;
-  const snowGeo = new THREE.BufferGeometry();
-  const snowPos = new Float32Array(snowCount * 3);
-  snowVelocities = new Float32Array(snowCount);
-  for (let i = 0; i < snowCount; i++) {
-    snowPos[i * 3] = (Math.random() - 0.5) * 90;
-    snowPos[i * 3 + 1] = Math.random() * 40;
-    snowPos[i * 3 + 2] = (Math.random() - 0.5) * 90;
-    snowVelocities[i] = 2.5 + Math.random() * 3.5;
-  }
-  snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
-  const snowMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.22, transparent: true, opacity: 0.85, depthWrite: false });
-  snowPoints = new THREE.Points(snowGeo, snowMat);
-  scene.add(snowPoints);
-
-  // Carris (Setores 1 a 6)
-  trackMeshes = [];
-  const railMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.8, roughness: 0.3 });
-  const woodMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 });
-  for (let z = -220; z <= 120; z += 4) {
-    const sleeper = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.15, 0.5), woodMat);
-    sleeper.position.set(0, 0.08, z);
-    scene.add(sleeper);
-    trackMeshes.push(sleeper);
-  }
-  [-1.1, 1.1].forEach(xPos => {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 360), railMat);
-    rail.position.set(xPos, 0.22, -50);
-    scene.add(rail);
-    trackMeshes.push(rail);
-  });
-
-  // Túnel de Europa (Ativado no Setor 10)
-  tunnelGroup = new THREE.Group();
-  const archMat = new THREE.MeshStandardMaterial({ color: 0x0c4a6e, roughness: 0.5, side: THREE.BackSide });
-  const tunnelTube = new THREE.Mesh(new THREE.CylinderGeometry(24, 24, 340, 20, 1, true), archMat);
-  tunnelTube.rotation.x = Math.PI / 2;
-  tunnelTube.position.set(0, 10, -40);
-  tunnelGroup.add(tunnelTube);
-  tunnelGroup.visible = false;
-  scene.add(tunnelGroup);
-
-  buildSteamLocomotive();
-}
-
-function buildSteamLocomotive() {
-  if (trainGroup) scene.remove(trainGroup);
-  trainGroup = new THREE.Group();
-  wheelMeshes = [];
-
-  const steelDark = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.75, roughness: 0.35 });
-  const crimsonArmor = new THREE.MeshStandardMaterial({ color: 0x991b1b, metalness: 0.5, roughness: 0.4 });
-  const brassMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.85, roughness: 0.25 });
-  const woodDeck = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 });
-
-  // Plataforma Principal (Locomotiva + Vagão de Carga/Combate)
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.45, 18), steelDark);
-  deck.position.set(0, 1.1, 0);
-  deck.castShadow = true;
-  deck.receiveShadow = true;
-  trainGroup.add(deck);
-
-  // Caldeira Frontal
-  const boiler = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.45, 7.5, 20), crimsonArmor);
-  boiler.rotation.x = Math.PI / 2;
-  boiler.position.set(0, 2.65, -4.8);
-  boiler.castShadow = true;
-  trainGroup.add(boiler);
-
-  // Chaminé
-  const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.32, 1.6, 16), steelDark);
-  chimney.position.set(0, 4.3, -7.2);
-  trainGroup.add(chimney);
-
-  // Limpa-Neves Frontal (Plow)
-  const plow = new THREE.Mesh(new THREE.ConeGeometry(2.3, 2.2, 4), brassMat);
-  plow.rotation.x = -Math.PI / 2;
-  plow.rotation.y = Math.PI / 4;
-  plow.position.set(0, 1.2, -9.8);
-  trainGroup.add(plow);
-
-  // Cabine do Maquinista (Semi-aberta para visão FPS e combate)
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.25, 5.2), steelDark);
-  roof.position.set(0, 4.4, 0.8);
-  trainGroup.add(roof);
-
-  [[-1.95, -1.5], [1.95, -1.5], [-1.95, 3.1], [1.95, 3.1]].forEach(([px, pz]) => {
-    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.25, 3.1, 0.25), steelDark);
-    pillar.position.set(px, 2.8, pz);
-    trainGroup.add(pillar);
-  });
-
-  // Fornalha Interativa (Centro da Cabine)
-  furnaceMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(1.4, 1.3, 1.1),
-    new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: 0xea580c, emissiveIntensity: 0.9 })
-  );
-  furnaceMesh.position.set(0, 1.9, -1.1);
-  trainGroup.add(furnaceMesh);
-
-  // Luz tremeluzente da fornalha (brilho laranja quente na cabine)
-  furnaceLight = new THREE.PointLight(0xf97316, 1.6, 7, 2);
-  furnaceLight.position.set(0, 2.1, -1.1);
-  trainGroup.add(furnaceLight);
-
-  // Farol dianteiro da locomotiva (facho cinematográfico sobre o gelo à frente)
-  const lampHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.3, 16), brassMat);
-  lampHousing.rotation.x = Math.PI / 2;
-  lampHousing.position.set(0, 3.1, -9.6);
-  trainGroup.add(lampHousing);
-
-  headlampLight = new THREE.SpotLight(0xfff4d6, 3.2, 90, Math.PI / 7, 0.4, 1.4);
-  headlampLight.position.set(0, 3.1, -9.6);
-  headlampLight.target.position.set(0, 0, -60);
-  headlampLight.castShadow = false;
-  trainGroup.add(headlampLight, headlampLight.target);
-
-  // Vagão Traseiro com Paredes Baixas Defensivas
-  const floorRear = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.2, 8.2), woodDeck);
-  floorRear.position.set(0, 1.35, 4.8);
-  trainGroup.add(floorRear);
-
-  const wallL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.1, 8.2), crimsonArmor);
-  wallL.position.set(-1.95, 1.85, 4.8);
-  const wallR = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.1, 8.2), crimsonArmor);
-  wallR.position.set(1.95, 1.85, 4.8);
-  trainGroup.add(wallL, wallR);
-
-  // Rodas da Locomotiva
-  const wheelGeo = new THREE.CylinderGeometry(0.75, 0.75, 0.3, 16);
-  [-7, -4, -1, 3, 7].forEach(wz => {
-    [-1.75, 1.75].forEach(wx => {
-      const w = new THREE.Mesh(wheelGeo, brassMat);
-      w.rotation.z = Math.PI / 2;
-      w.position.set(wx, 0.75, wz);
-      trainGroup.add(w);
-      wheelMeshes.push(w);
-    });
-  });
-
-  scene.add(trainGroup);
-}
+function startSoloGame() { activeRoom = null; launchGame('solo'); }
+function launchMultiplayerMatch() { launchGame('multiplayer'); }
 
 // ==================== INÍCIO E GESTÃO DE PARTIDA ====================
+function initCanvas() {
+  canvas = document.getElementById('game-canvas');
+  ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  resizeCanvas();
+  window.addEventListener('resize', resizeCanvas);
+}
+
+function resizeCanvas() {
+  if (!canvas) return;
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+
 function launchGame(mode) {
   closeAllModals();
   document.getElementById('main-menu').classList.add('hidden');
@@ -641,56 +456,30 @@ function launchGame(mode) {
   document.getElementById('pause-modal').classList.add('hidden');
   document.getElementById('hud').classList.remove('hidden');
 
-  if (!scene) init3DWorld();
-
-  // Limpar entidades antigas
-  gameState.enemies.forEach(e => scene.remove(e.mesh));
-  gameState.pickups.forEach(p => scene.remove(p.mesh));
-  gameState.projectiles.forEach(pr => scene.remove(pr.mesh));
-  gameState.teammates.forEach(t => trainGroup.remove(t.mesh));
-  if (gameState.boss) scene.remove(gameState.boss.mesh);
+  if (!canvas) initCanvas();
 
   Object.assign(gameState, {
-    running: true,
-    paused: false,
-    mode,
-    stageIndex: 0,
-    stageProgress: 0,
-    trainSpeed: settings.gameMode === 'turbo' ? 38 : 26,
-    trainHp: 100,
-    maxTrainHp: 100,
+    running: true, paused: false, mode,
+    stageIndex: 0, stageProgress: 0,
+    trainSpeed: settings.gameMode === 'turbo' ? 125 : 90,
+    trainHp: 100, maxTrainHp: 100,
     coalFuel: activeRoom?.mod === 'rich_coal' ? 100 : 75,
     playerHp: 100,
     coalItems: activeRoom?.mod === 'rich_coal' ? 8 : 4,
     scrapItems: 3,
-    weaponIndex: 0,
-    weaponLevel: 1,
-    kills: 0,
+    weaponIndex: 0, weaponLevel: 1, kills: 0,
     blizzard: activeRoom?.mod === 'blizzard',
-    bossActive: false,
-    boss: null,
-    enemies: [],
-    pickups: [],
-    projectiles: [],
-    teammates: []
+    bossActive: false, boss: null,
+    enemies: [], pickups: [], projectiles: [], teammates: []
   });
 
-  player.pos.set(0, 2.3, 2.2);
-  player.vel.set(0, 0, 0);
-  player.yaw = 0;
-  player.pitch = 0;
+  player.x = 0.5; player.y = 0; player.vy = 0; player.onGround = true;
+  player.anim = 'idle'; player.frame = 0; player.frameTimer = 0;
+  bgScrollX = 0;
 
-  // Adicionar companheiros de equipa com avatares Roblox no modo Multijogador
   if (mode === 'multiplayer' && activeRoom) {
-    const colors = [
-      { head: '#f5cd30', torso: '#dc2626', arms: '#f5cd30', legs: '#1e293b', hat: 'conductor' },
-      { head: '#fde047', torso: '#16a34a', arms: '#fde047', legs: '#334155', hat: 'visor' }
-    ];
     activeRoom.players.slice(1).forEach((name, i) => {
-      const mateMesh = buildBlockyAvatar(colors[i % colors.length], name);
-      mateMesh.position.set(i === 0 ? -1.1 : 1.1, 1.45, 4.5 + i);
-      trainGroup.add(mateMesh);
-      gameState.teammates.push({ name, mesh: mateMesh, shootTimer: 0 });
+      gameState.teammates.push({ name, xRel: 0.3 + i * 0.15, shootTimer: 0 });
     });
   }
 
@@ -698,49 +487,11 @@ function launchGame(mode) {
   selectWeapon(0);
   updateControlVisibility();
   window.soundFX.trainHorn();
-
-  if (document.body.requestPointerLock && settings.controls !== 'mobile') {
-    document.body.requestPointerLock().catch(() => {});
-  }
-}
-
-function applyGroundRoughness(active) {
-  if (!groundGeo) return;
-  const pos = groundGeo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const bx = groundBaseY[i * 3];
-    const bz = groundBaseY[i * 3 + 2];
-    let h = 0;
-    if (active) {
-      // Deslocamento pseudo-aleatório determinístico (ondulações de gelo fraturado + crevasses pontuais)
-      h = Math.sin(bx * 0.12 + bz * 0.08) * 1.4
-        + Math.cos(bx * 0.22 - bz * 0.17) * 0.9
-        + Math.sin(bx * 0.6 + bz * 0.4) * 0.3;
-      if (Math.abs(Math.sin(bx * 0.05) * Math.cos(bz * 0.07)) > 0.93) h -= 2.2; // fenda de gelo
-    }
-    pos.setY(i, h);
-  }
-  pos.needsUpdate = true;
-  groundGeo.computeVertexNormals();
+  lastTime = performance.now();
 }
 
 function applyStageEnvironment(index) {
   const st = STAGES[index];
-  scene.background = new THREE.Color(st.sky);
-  scene.fog = new THREE.FogExp2(st.fog, gameState.blizzard ? 0.032 : 0.014);
-
-  const ground = scene.getObjectByName('groundMesh');
-  if (ground) ground.material.color.setHex(st.ground);
-
-  // Carris desaparecem a partir do Setor 7 (index >= 6)
-  trackMeshes.forEach(m => { m.visible = st.tracks; });
-  tunnelGroup.visible = !!st.tunnel;
-  jupiterBackdrop.visible = index >= 5 && !st.tunnel;
-  auroraMesh.visible = (index === 4 || index === 5) && !st.tunnel;
-
-  // Terreno: liso sobre carris, gelo irregular e fraturado a partir do Setor 7
-  applyGroundRoughness(!st.tracks && !st.tunnel);
-
   document.getElementById('hud-stage-name').textContent = st.name;
   const trackBadge = document.getElementById('hud-track-status');
   if (st.tracks) {
@@ -750,227 +501,23 @@ function applyStageEnvironment(index) {
     trackBadge.textContent = index === 9 ? 'TÚNEL DE EUROPA' : 'SEM CARRIS (GELO)';
     trackBadge.classList.add('no-tracks');
   }
-
   document.getElementById('boss-hud').classList.add('hidden');
   gameState.bossActive = false;
   gameState.boss = null;
 }
 
-// ==================== BOSSES E CRIATURAS ====================
-// Silhuetas distintas para cada um dos 10 chefes (inspiradas na arte de referência da expedição)
-function buildCreature(stageId, scale) {
-  const group = new THREE.Group();
-  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-  const addEyes = (zx, zy, zz, gap) => {
-    const eyeGeo = new THREE.BoxGeometry(0.3 * scale, 0.22 * scale, 0.22 * scale);
-    const eL = new THREE.Mesh(eyeGeo, eyeMat); eL.position.set(zx - gap, zy, zz);
-    const eR = new THREE.Mesh(eyeGeo, eyeMat); eR.position.set(zx + gap, zy, zz);
-    group.add(eL, eR);
-  };
-
-  switch (stageId) {
-    case 1: { // URSO POLAR CIBERNÉTICO - quadrúpede com placas metálicas e mochila de reator
-      const furMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.75 });
-      const armorMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.8, roughness: 0.3, emissive: 0x0ea5e9, emissiveIntensity: 0.3 });
-      const torso = new THREE.Mesh(new THREE.BoxGeometry(2.0 * scale, 1.5 * scale, 3.2 * scale), furMat);
-      torso.position.y = 1.3 * scale;
-      const head = new THREE.Mesh(new THREE.BoxGeometry(1.0 * scale, 0.9 * scale, 1.2 * scale), furMat);
-      head.position.set(0, 1.5 * scale, 1.9 * scale);
-      const snout = new THREE.Mesh(new THREE.BoxGeometry(0.5 * scale, 0.4 * scale, 0.6 * scale), furMat);
-      snout.position.set(0, 1.35 * scale, 2.5 * scale);
-      const pack = new THREE.Mesh(new THREE.BoxGeometry(1.1 * scale, 1.0 * scale, 0.7 * scale), armorMat);
-      pack.position.set(0, 1.7 * scale, -1.3 * scale);
-      const legGeo = new THREE.BoxGeometry(0.55 * scale, 1.2 * scale, 0.55 * scale);
-      [[-0.8, 1.1], [0.8, 1.1], [-0.8, -1.1], [0.8, -1.1]].forEach(([lx, lz]) => {
-        const leg = new THREE.Mesh(legGeo, armorMat);
-        leg.position.set(lx * scale, 0.6 * scale, lz * scale);
-        group.add(leg);
-      });
-      group.add(torso, head, snout, pack);
-      addEyes(0, 1.55 * scale, 2.45 * scale, 0.18 * scale);
-      break;
-    }
-    case 2: { // ENXAME DE DRONES GLACIAIS - núcleo pequeno + drones orbitantes
-      const coreMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.3, emissive: 0x38bdf8, emissiveIntensity: 0.4 });
-      const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.9 * scale, 0), coreMat);
-      core.position.y = 1.6 * scale;
-      group.add(core);
-      const droneMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.75, roughness: 0.25, emissive: 0x0ea5e9, emissiveIntensity: 0.6 });
-      for (let i = 0; i < 6; i++) {
-        const ang = (i / 6) * Math.PI * 2;
-        const drone = new THREE.Mesh(new THREE.OctahedronGeometry(0.42 * scale, 0), droneMat);
-        drone.position.set(Math.cos(ang) * 2.0 * scale, 1.6 * scale + Math.sin(i) * 0.5 * scale, Math.sin(ang) * 2.0 * scale);
-        group.add(drone);
-      }
-      addEyes(0, 1.6 * scale, 0.7 * scale, 0.25 * scale);
-      break;
-    }
-    case 3: { // TITÃ DE GRANITO CONGELADO - gigante humanoide de rocha e gelo
-      const rockMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.95 });
-      const iceMat = new THREE.MeshStandardMaterial({ color: 0xa5f3fc, roughness: 0.3, transparent: true, opacity: 0.85 });
-      const torso = new THREE.Mesh(new THREE.BoxGeometry(2.4 * scale, 2.6 * scale, 1.8 * scale), rockMat);
-      torso.position.y = 2.0 * scale;
-      const shoulderGeo = new THREE.BoxGeometry(1.0 * scale, 1.0 * scale, 1.0 * scale);
-      const shL = new THREE.Mesh(shoulderGeo, iceMat); shL.position.set(-1.6 * scale, 2.9 * scale, 0);
-      const shR = new THREE.Mesh(shoulderGeo, iceMat); shR.position.set(1.6 * scale, 2.9 * scale, 0);
-      const armGeo = new THREE.BoxGeometry(0.7 * scale, 1.9 * scale, 0.7 * scale);
-      const armL = new THREE.Mesh(armGeo, rockMat); armL.position.set(-1.6 * scale, 1.2 * scale, 0.2 * scale);
-      const armR = new THREE.Mesh(armGeo, rockMat); armR.position.set(1.6 * scale, 1.2 * scale, 0.2 * scale);
-      const head = new THREE.Mesh(new THREE.BoxGeometry(1.1 * scale, 1.1 * scale, 1.0 * scale), rockMat);
-      head.position.set(0, 3.7 * scale, 0.1 * scale);
-      const crown = new THREE.Mesh(new THREE.ConeGeometry(0.9 * scale, 1.1 * scale, 5), iceMat);
-      crown.position.set(0, 4.5 * scale, 0);
-      group.add(torso, shL, shR, armL, armR, head, crown);
-      addEyes(0, 3.75 * scale, 0.6 * scale, 0.22 * scale);
-      break;
-    }
-    case 4: { // VERME DO LAGO SUBGLACIAL - corpo serpentino segmentado
-      const bodyMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.5, emissive: 0x134e4a, emissiveIntensity: 0.4 });
-      for (let i = 0; i < 7; i++) {
-        const segScale = 1 - i * 0.07;
-        const seg = new THREE.Mesh(new THREE.SphereGeometry(0.95 * scale * segScale, 12, 10), bodyMat);
-        seg.position.set(Math.sin(i * 0.8) * 1.1 * scale, 1.2 * scale + i * 0.05, 2.0 * scale - i * 1.5 * scale);
-        group.add(seg);
-      }
-      const jaw = new THREE.Mesh(new THREE.ConeGeometry(0.75 * scale, 1.6 * scale, 8), bodyMat);
-      jaw.rotation.x = Math.PI / 2;
-      jaw.position.set(0, 1.2 * scale, 2.9 * scale);
-      group.add(jaw);
-      addEyes(0, 1.6 * scale, 2.3 * scale, 0.35 * scale);
-      break;
-    }
-    case 5: { // SENTINELA AURORA-X - entidade cristalina flutuante
-      const crystalMat = new THREE.MeshStandardMaterial({ color: 0x34d399, metalness: 0.2, roughness: 0.1, emissive: 0x10b981, emissiveIntensity: 0.8, transparent: true, opacity: 0.9 });
-      const core = new THREE.Mesh(new THREE.OctahedronGeometry(1.6 * scale, 1), crystalMat);
-      core.position.y = 2.4 * scale;
-      group.add(core);
-      for (let i = 0; i < 4; i++) {
-        const shard = new THREE.Mesh(new THREE.ConeGeometry(0.4 * scale, 1.6 * scale, 4), crystalMat);
-        const ang = (i / 4) * Math.PI * 2;
-        shard.position.set(Math.cos(ang) * 2.0 * scale, 2.4 * scale, Math.sin(ang) * 2.0 * scale);
-        shard.lookAt(0, 2.4 * scale, 0);
-        group.add(shard);
-      }
-      addEyes(0, 2.4 * scale, 1.5 * scale, 0.3 * scale);
-      break;
-    }
-    case 6: { // GUARDIÃO DO ÚLTIMO CARRIL - golem blindado com motivos ferroviários
-      const steel = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.8, roughness: 0.3 });
-      const crimson = new THREE.MeshStandardMaterial({ color: 0x991b1b, metalness: 0.5, roughness: 0.4 });
-      const torso = new THREE.Mesh(new THREE.BoxGeometry(2.2 * scale, 2.4 * scale, 2.0 * scale), steel);
-      torso.position.y = 2.1 * scale;
-      const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(1.4 * scale, 1.4 * scale, 0.3 * scale), crimson);
-      chestPlate.position.set(0, 2.2 * scale, 1.05 * scale);
-      const wheelGeo = new THREE.CylinderGeometry(0.6 * scale, 0.6 * scale, 0.3 * scale, 14);
-      [[-1.3, 0.8], [1.3, 0.8], [-1.3, -0.8], [1.3, -0.8]].forEach(([wx, wy]) => {
-        const w = new THREE.Mesh(wheelGeo, crimson);
-        w.rotation.z = Math.PI / 2;
-        w.position.set(wx * scale, wy * scale + 1.2 * scale, 1.0 * scale);
-        group.add(w);
-      });
-      const head = new THREE.Mesh(new THREE.BoxGeometry(0.9 * scale, 0.8 * scale, 0.8 * scale), steel);
-      head.position.set(0, 3.6 * scale, 0.3 * scale);
-      group.add(torso, chestPlate, head);
-      addEyes(0, 3.65 * scale, 0.75 * scale, 0.2 * scale);
-      break;
-    }
-    case 7: { // COLOSSO DA PONTE ORBITAL - mecanismo pesado sobre gelo irregular
-      const hull = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.35, emissive: 0x1e3a8a, emissiveIntensity: 0.3 });
-      const torso = new THREE.Mesh(new THREE.BoxGeometry(2.6 * scale, 2.2 * scale, 2.4 * scale), hull);
-      torso.position.y = 2.6 * scale;
-      const legGeo = new THREE.CylinderGeometry(0.5 * scale, 0.7 * scale, 2.6 * scale, 10);
-      [[-1.3, -1.0], [1.3, -1.0], [-1.3, 1.0], [1.3, 1.0]].forEach(([lx, lz]) => {
-        const leg = new THREE.Mesh(legGeo, hull);
-        leg.position.set(lx * scale, 1.3 * scale, lz * scale);
-        group.add(leg);
-      });
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.85 * scale, 14, 12), hull);
-      head.position.set(0, 4.1 * scale, 0.6 * scale);
-      group.add(torso, head);
-      addEyes(0, 4.15 * scale, 1.25 * scale, 0.25 * scale);
-      break;
-    }
-    case 8: { // ARRAIA CÓSMICA DE GELO - forma achatada com asas largas
-      const rayMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.25, transparent: true, opacity: 0.88, emissive: 0x0369a1, emissiveIntensity: 0.5, side: THREE.DoubleSide });
-      const body = new THREE.Mesh(new THREE.ConeGeometry(1.8 * scale, 2.6 * scale, 4), rayMat);
-      body.rotation.x = Math.PI / 2;
-      body.position.y = 2.6 * scale;
-      const wingGeo = new THREE.ConeGeometry(2.6 * scale, 0.3 * scale, 3);
-      const wingL = new THREE.Mesh(wingGeo, rayMat);
-      wingL.rotation.z = Math.PI / 2;
-      wingL.position.set(-2.6 * scale, 2.6 * scale, 0);
-      const wingR = wingL.clone();
-      wingR.rotation.z = -Math.PI / 2;
-      wingR.position.x = 2.6 * scale;
-      const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.1 * scale, 0.25 * scale, 2.8 * scale, 8), rayMat);
-      tail.rotation.x = Math.PI / 2;
-      tail.position.set(0, 2.6 * scale, -2.5 * scale);
-      group.add(body, wingL, wingR, tail);
-      addEyes(0, 2.75 * scale, 1.1 * scale, 0.3 * scale);
-      break;
-    }
-    case 9: { // COLOSSO DE EUROPA - gigante de gelo cristalino
-      const iceMat = new THREE.MeshStandardMaterial({ color: 0xbae6fd, metalness: 0.1, roughness: 0.15, emissive: 0x0284c7, emissiveIntensity: 0.4, transparent: true, opacity: 0.92 });
-      const coreMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6, roughness: 0.3 });
-      const torso = new THREE.Mesh(new THREE.DodecahedronGeometry(1.9 * scale, 0), coreMat);
-      torso.position.y = 2.9 * scale;
-      const shellGeo = new THREE.IcosahedronGeometry(2.4 * scale, 0);
-      const shell = new THREE.Mesh(shellGeo, iceMat);
-      shell.position.y = 2.9 * scale;
-      const head = new THREE.Mesh(new THREE.OctahedronGeometry(1.0 * scale, 0), iceMat);
-      head.position.set(0, 4.9 * scale, 0.4 * scale);
-      group.add(torso, shell, head);
-      addEyes(0, 4.95 * scale, 1.1 * scale, 0.28 * scale);
-      break;
-    }
-    default: { // LEVIATÃ DO NÚCLEO DE EUROPA (Setor 10) - serpente marinha colossal
-      const skinMat = new THREE.MeshStandardMaterial({ color: 0x075985, roughness: 0.4, emissive: 0x0c4a6e, emissiveIntensity: 0.5 });
-      const spikeMat = new THREE.MeshStandardMaterial({ color: 0xbae6fd, roughness: 0.2, emissive: 0x38bdf8, emissiveIntensity: 0.6 });
-      const head = new THREE.Mesh(new THREE.ConeGeometry(1.5 * scale, 3.2 * scale, 7), skinMat);
-      head.rotation.x = Math.PI / 2;
-      head.position.set(0, 3.2 * scale, 2.6 * scale);
-      const jawTop = new THREE.Mesh(new THREE.BoxGeometry(1.4 * scale, 0.3 * scale, 1.6 * scale), skinMat);
-      jawTop.position.set(0, 2.6 * scale, 3.6 * scale);
-      for (let i = 0; i < 8; i++) {
-        const segScale = 1 - i * 0.06;
-        const seg = new THREE.Mesh(new THREE.SphereGeometry(1.3 * scale * segScale, 14, 12), skinMat);
-        seg.position.set(Math.sin(i * 0.6) * 1.6 * scale, 2.9 * scale, 0.6 * scale - i * 2.1 * scale);
-        group.add(seg);
-        if (i % 2 === 0) {
-          const spike = new THREE.Mesh(new THREE.ConeGeometry(0.4 * scale * segScale, 1.1 * scale, 5), spikeMat);
-          spike.position.set(0, 3.9 * scale * segScale, 0.6 * scale - i * 2.1 * scale);
-          group.add(spike);
-        }
-      }
-      group.add(head, jawTop);
-      addEyes(0, 3.4 * scale, 3.9 * scale, 0.4 * scale);
-      break;
-    }
-  }
-
-  group.traverse(obj => { if (obj.isMesh) { obj.castShadow = true; obj.receiveShadow = true; } });
-  return group;
-}
-
+// ==================== BOSSES E CRIATURAS (silhuetas 2D proceduralmente desenhadas) ====================
 function spawnStageBoss(stage) {
   gameState.bossActive = true;
   window.soundFX.bossRoar();
-
   const isFinal = stage.id === 10;
-  const scale = isFinal ? 1.5 : 1.0;
-  const bossGroup = buildCreature(stage.id, scale);
-  bossGroup.position.set(0, 0, 22);
-  scene.add(bossGroup);
-
   const mult = activeRoom?.diff === 'brutal' ? 1.6 : (activeRoom?.diff === 'hard' ? 1.3 : 1);
   const maxHp = Math.round((280 + stage.id * 95) * mult);
 
   gameState.boss = {
-    mesh: bossGroup,
-    hp: maxHp,
-    maxHp,
-    attackTimer: 0,
-    phase: 0
+    id: stage.id, hp: maxHp, maxHp,
+    xRel: 0.92, phase: 0, attackTimer: 0,
+    scale: isFinal ? 1.5 : 1.0
   };
 
   document.getElementById('boss-name-label').textContent = '⚠ ' + stage.boss;
@@ -979,52 +526,36 @@ function spawnStageBoss(stage) {
 }
 
 function spawnEnemy() {
-  const geo = new THREE.BoxGeometry(1.1, 1.4, 1.5);
-  const mat = new THREE.MeshStandardMaterial({ color: 0x1e293b, emissive: 0x991b1b, emissiveIntensity: 0.4 });
-  const mesh = new THREE.Mesh(geo, mat);
-  const side = Math.random() > 0.5 ? 1 : -1;
-  mesh.position.set(side * (6 + Math.random() * 8), 1.2, (Math.random() - 0.5) * 16);
-  scene.add(mesh);
-  gameState.enemies.push({ mesh, hp: 35 + gameState.stageIndex * 8, attackCd: 1.5 });
+  gameState.enemies.push({
+    xRel: 1.05 + Math.random() * 0.15,
+    hp: 35 + gameState.stageIndex * 8,
+    attackCd: 1.5,
+    bob: Math.random() * 10
+  });
 }
 
 function spawnPickup() {
   const isCoal = Math.random() > 0.45;
-  const mesh = new THREE.Mesh(
-    new THREE.BoxGeometry(0.85, 0.85, 0.85),
-    new THREE.MeshStandardMaterial({
-      color: isCoal ? 0xf97316 : 0x38bdf8,
-      emissive: isCoal ? 0x9a3412 : 0x0369a1
-    })
-  );
-  // Caixas aparecem nas laterais do comboio ou no convés traseiro
-  const onDeck = Math.random() > 0.4;
-  mesh.position.set(
-    onDeck ? (Math.random() - 0.5) * 2.6 : (Math.random() > 0.5 ? -3.1 : 3.1),
-    1.85,
-    2 + Math.random() * 6
-  );
-  scene.add(mesh);
-  gameState.pickups.push({ mesh, type: isCoal ? 'coal' : 'scrap', life: 22 });
+  gameState.pickups.push({
+    xRel: 0.15 + Math.random() * 0.7,
+    type: isCoal ? 'coal' : 'scrap',
+    life: 22,
+    bob: Math.random() * 10
+  });
 }
 
 // ==================== ARMAS, INTERAÇÃO E MELHORIAS ====================
 function selectWeapon(idx) {
   gameState.weaponIndex = idx;
-  [0, 1, 2].forEach(i => {
-    document.getElementById('slot-' + (i + 1)).classList.toggle('active', i === idx);
-  });
+  [0, 1, 2].forEach(i => document.getElementById('slot-' + (i + 1)).classList.toggle('active', i === idx));
 }
 
-function cycleWeaponMobile() {
-  selectWeapon((gameState.weaponIndex + 1) % 3);
-}
+function cycleWeaponMobile() { selectWeapon((gameState.weaponIndex + 1) % 3); }
 
 function fireWeapon() {
   if (player.fireCooldown > 0) return;
 
-  // Arma 2: Chave de Reparação
-  if (gameState.weaponIndex === 1) {
+  if (gameState.weaponIndex === 1) { // Chave de reparação
     player.fireCooldown = 0.45;
     window.soundFX.repairWrench();
     if (gameState.scrapItems > 0 && gameState.trainHp < gameState.maxTrainHp) {
@@ -1034,31 +565,21 @@ function fireWeapon() {
     return;
   }
 
-  // Arma 1 (Carabina) ou Arma 3 (Lança-Chamas)
   const isFlame = gameState.weaponIndex === 2;
   player.fireCooldown = isFlame ? 0.14 : 0.32;
-  if (isFlame) window.soundFX.shootFlame();
-  else window.soundFX.shootRifle();
-
-  const dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(player.pitch, player.yaw, 0, 'YXZ'));
-  const proj = new THREE.Mesh(
-    new THREE.SphereGeometry(isFlame ? 0.28 : 0.14, 8, 8),
-    new THREE.MeshBasicMaterial({ color: isFlame ? 0xf97316 : 0x38bdf8 })
-  );
-  proj.position.copy(camera.position).addScaledVector(dir, 0.8);
-  scene.add(proj);
+  player.anim = 'shoot'; player.frame = 0; player.frameTimer = 0;
+  if (isFlame) window.soundFX.shootFlame(); else window.soundFX.shootRifle();
 
   gameState.projectiles.push({
-    mesh: proj,
-    vel: dir.multiplyScalar(isFlame ? 34 : 75),
+    xRel: player.x, dir: player.facing,
+    speed: isFlame ? 1.1 : 2.1,
     dmg: (isFlame ? 14 : 26) * (1 + (gameState.weaponLevel - 1) * 0.35),
-    life: isFlame ? 0.45 : 1.4
+    life: isFlame ? 0.5 : 1.0
   });
 }
 
 function triggerInteract() {
-  // Perto da fornalha (z ~ -1.1)
-  if (player.pos.distanceTo(new THREE.Vector3(0, 2.3, -0.5)) < 2.6) {
+  if (Math.abs(player.x - FURNACE_X) < 0.06) {
     if (gameState.coalItems > 0) {
       gameState.coalItems--;
       gameState.coalFuel = Math.min(100, gameState.coalFuel + 32);
@@ -1066,15 +587,11 @@ function triggerInteract() {
     }
     return;
   }
-
-  // Apanhar caixas próximas
   for (let i = gameState.pickups.length - 1; i >= 0; i--) {
     const p = gameState.pickups[i];
-    if (player.pos.distanceTo(p.mesh.position) < 3.2) {
-      if (p.type === 'coal') gameState.coalItems += 2;
-      else gameState.scrapItems += 2;
+    if (Math.abs(player.x - p.xRel) < 0.07) {
+      if (p.type === 'coal') gameState.coalItems += 2; else gameState.scrapItems += 2;
       window.soundFX.collect();
-      scene.remove(p.mesh);
       gameState.pickups.splice(i, 1);
       return;
     }
@@ -1093,119 +610,85 @@ function upgradeTrainOrWeapon() {
 // ==================== CICLO PRINCIPAL (LOOP) ====================
 function updateGame(dt) {
   if (!gameState.running || gameState.paused) return;
-
   const stage = STAGES[gameState.stageIndex];
+
   player.fireCooldown = Math.max(0, player.fireCooldown - dt);
   if (player.firing) fireWeapon();
 
-  // Consumo de carvão e velocidade do comboio
   const burnRate = (activeRoom?.diff === 'brutal' ? 2.4 : 1.5) * (gameState.blizzard ? 1.3 : 1.0);
   gameState.coalFuel = Math.max(0, gameState.coalFuel - burnRate * dt);
   const speedFactor = gameState.coalFuel > 0 ? (0.45 + (gameState.coalFuel / 100) * 0.75) : 0.12;
   const currentSpeed = gameState.trainSpeed * speedFactor;
 
   window.soundFX.updateTrainChug(dt, speedFactor, stage.tracks);
+  bgScrollX -= currentSpeed * dt * (gameState.bossActive ? 0 : 1);
 
-  // Rodar rodas da locomotiva
-  wheelMeshes.forEach(w => { w.rotation.x -= currentSpeed * dt * 0.35; });
+  // Movimento do jogador (horizontal, convés limitado)
+  let moveDir = 0;
+  if (player.keys['KeyA'] || player.keys['ArrowLeft']) moveDir -= 1;
+  if (player.keys['KeyD'] || player.keys['ArrowRight']) moveDir += 1;
+  if (player.joyX !== 0) moveDir += player.joyX;
+  moveDir = clamp(moveDir, -1, 1);
 
-  // Vibração realista do comboio (mais intensa sem carris a partir do Setor 7!)
-  const shakeAmp = stage.tracks ? 0.015 : 0.075;
-  trainGroup.position.y = Math.sin(performance.now() * 0.025) * shakeAmp;
-  trainGroup.rotation.z = stage.tracks ? 0 : Math.sin(performance.now() * 0.018) * 0.022;
-
-  // Luz da fornalha a tremeluzir com o calor
-  if (furnaceLight) {
-    const flicker = 1.3 + Math.sin(performance.now() * 0.012) * 0.3 + Math.random() * 0.15;
-    furnaceLight.intensity = flicker * (gameState.coalFuel > 0 ? 1 : 0.35);
-    furnaceMesh.material.emissiveIntensity = 0.6 + flicker * 0.25;
+  player.moving = Math.abs(moveDir) > 0.08;
+  if (player.moving) {
+    player.facing = moveDir > 0 ? 1 : -1;
+    player.x = clamp(player.x + moveDir * 0.26 * dt, 0.04, 0.96);
   }
 
-  // Deriva da neve contínua (intensifica-se durante nevascas)
-  if (snowPoints) {
-    const arr = snowPoints.geometry.attributes.position.array;
-    const windX = gameState.blizzard ? 7.5 : 1.2;
-    const fallMul = gameState.blizzard ? 2.4 : 1;
-    for (let i = 0; i < snowVelocities.length; i++) {
-      arr[i * 3] += windX * dt;
-      arr[i * 3 + 1] -= snowVelocities[i] * fallMul * dt;
-      if (arr[i * 3 + 1] < -1) {
-        arr[i * 3 + 1] = 38 + Math.random() * 6;
-        arr[i * 3] = player.pos.x + (Math.random() - 0.5) * 90;
-        arr[i * 3 + 2] = player.pos.z + (Math.random() - 0.5) * 90;
-      }
-    }
-    snowPoints.geometry.attributes.position.needsUpdate = true;
-    snowPoints.position.set(0, 0, 0);
-    snowPoints.material.opacity = gameState.blizzard ? 0.95 : 0.6;
+  // Salto
+  player.vy -= 20 * dt;
+  player.y += player.vy * dt;
+  if (player.y <= 0) { player.y = 0; player.vy = 0; player.onGround = true; }
+
+  // Animação
+  const prevAnim = player.anim;
+  if (player.fireCooldown > 0.28 && player.anim === 'shoot') {
+    // mantém pose de disparo um instante
+  } else if (!player.onGround) {
+    player.anim = 'jump';
+  } else if (player.moving) {
+    player.anim = 'walk';
+  } else {
+    player.anim = 'idle';
   }
-
-  // Ondulação suave da aurora (Setor 5/6)
-  if (auroraMesh && auroraMesh.visible) {
-    auroraMesh.rotation.z = Math.sin(performance.now() * 0.0003) * 0.05;
-    auroraMesh.material.opacity = 0.18 + Math.sin(performance.now() * 0.0007) * 0.08;
+  if (player.anim !== prevAnim) { player.frame = 0; player.frameTimer = 0; }
+  const animLen = ANIM_FRAMES[player.anim];
+  player.frameTimer += dt;
+  const frameDur = player.anim === 'walk' ? 0.09 : player.anim === 'shoot' ? 0.07 : 0.18;
+  if (player.frameTimer >= frameDur) {
+    player.frameTimer = 0;
+    player.frame = (player.frame + 1) % animLen;
+    if (player.anim === 'shoot' && player.frame === 0) player.anim = 'idle';
   }
+  player.frame = clamp(player.frame, 0, animLen - 1);
 
-  // Movimento do Jogador em 1.ª Pessoa sobre o Comboio
-  const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
-  const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
-  const move = new THREE.Vector3();
+  // Vibração do comboio (mais intensa sem carris)
+  canvasShake = stage.tracks ? 1 : 4;
 
-  if (player.keys['KeyW'] || player.keys['ArrowUp']) move.add(forward);
-  if (player.keys['KeyS'] || player.keys['ArrowDown']) move.sub(forward);
-  if (player.keys['KeyA'] || player.keys['ArrowLeft']) move.sub(right);
-  if (player.keys['KeyD'] || player.keys['ArrowRight']) move.add(right);
-  if (player.joyX !== 0 || player.joyY !== 0) {
-    move.addScaledVector(forward, -player.joyY);
-    move.addScaledVector(right, player.joyX);
-  }
-
-  if (move.lengthSq() > 0) move.normalize().multiplyScalar(6.5 * dt);
-  player.pos.add(move);
-
-  // Limites seguros do convés do comboio
-  player.pos.x = THREE.MathUtils.clamp(player.pos.x, -1.65, 1.65);
-  player.pos.z = THREE.MathUtils.clamp(player.pos.z, -2.5, 8.4);
-
-  // Gravidade e Salto
-  player.vel.y -= 18 * dt;
-  player.pos.y += player.vel.y * dt;
-  if (player.pos.y <= 2.3) {
-    player.pos.y = 2.3;
-    player.vel.y = 0;
-    player.onGround = true;
-  }
-
-  camera.position.copy(player.pos);
-  camera.position.y += trainGroup.position.y;
-  camera.rotation.order = 'YXZ';
-  camera.rotation.y = player.yaw;
-  camera.rotation.x = player.pitch;
-
-  // Prompt de Interação
+  // Interação prompt
   const promptEl = document.getElementById('interaction-prompt');
-  if (player.pos.distanceTo(new THREE.Vector3(0, 2.3, -0.5)) < 2.6) {
+  if (Math.abs(player.x - FURNACE_X) < 0.06) {
     promptEl.textContent = `Prima [E] para pôr Carvão na Fornalha (${gameState.coalItems} disponíveis)`;
     promptEl.classList.remove('hidden');
-  } else if (gameState.pickups.some(p => player.pos.distanceTo(p.mesh.position) < 3.2)) {
+  } else if (gameState.pickups.some(p => Math.abs(player.x - p.xRel) < 0.07)) {
     promptEl.textContent = 'Prima [E] para Apanhar Suprimentos';
     promptEl.classList.remove('hidden');
   } else {
     promptEl.classList.add('hidden');
   }
 
-  // Progresso do Setor e Bosses
+  // Progresso do setor / boss
   if (!gameState.bossActive) {
-    gameState.stageProgress += (currentSpeed * 0.24) * dt;
+    gameState.stageProgress += (currentSpeed * 0.1) * dt;
     if (gameState.stageProgress >= 100) {
       gameState.stageProgress = 100;
       spawnStageBoss(stage);
     }
   } else if (gameState.boss) {
     const b = gameState.boss;
-    b.phase += dt * 1.8;
-    b.mesh.position.x = Math.sin(b.phase) * 6.5;
-    b.mesh.position.z = 16 + Math.cos(b.phase * 0.7) * 4;
+    b.phase += dt * 1.6;
+    b.xRel = 0.9 + Math.sin(b.phase) * 0.04;
     b.attackTimer += dt;
     if (b.attackTimer >= 2.6) {
       b.attackTimer = 0;
@@ -1213,8 +696,7 @@ function updateGame(dt) {
     }
   }
 
-  // Spawns aleatórios de criaturas, caixas e nevascas
-  if (Math.random() < dt * 0.35 && gameState.enemies.length < 4) spawnEnemy();
+  if (Math.random() < dt * 0.35 && gameState.enemies.length < 4 && !gameState.bossActive) spawnEnemy();
   if (Math.random() < dt * 0.28 && gameState.pickups.length < 4) spawnPickup();
   if (activeRoom?.mod !== 'blizzard' && Math.random() < dt * 0.04) {
     gameState.blizzard = !gameState.blizzard;
@@ -1226,23 +708,18 @@ function updateGame(dt) {
     }
   }
 
-  // Atualizar Inimigos
+  // Inimigos avançam para o jogador
   for (let i = gameState.enemies.length - 1; i >= 0; i--) {
     const en = gameState.enemies[i];
-    const target = new THREE.Vector3(0, 1.5, 3);
-    const dir = target.sub(en.mesh.position);
-    if (dir.length() > 2.4) {
-      en.mesh.position.addScaledVector(dir.normalize(), 4.5 * dt);
+    if (en.xRel > 0.78) {
+      en.xRel -= 0.12 * dt;
     } else {
       en.attackCd -= dt;
-      if (en.attackCd <= 0) {
-        en.attackCd = 1.8;
-        damageTrain(5);
-      }
+      if (en.attackCd <= 0) { en.attackCd = 1.8; damageTrain(5); }
     }
   }
 
-  // Companheiros AI no Multijogador
+  // Companheiros IA (multijogador)
   gameState.teammates.forEach(mate => {
     mate.shootTimer += dt;
     if (mate.shootTimer >= 1.4 && (gameState.enemies.length > 0 || gameState.bossActive)) {
@@ -1251,11 +728,7 @@ function updateGame(dt) {
         damageBoss(14);
       } else if (gameState.enemies[0]) {
         gameState.enemies[0].hp -= 20;
-        if (gameState.enemies[0].hp <= 0) {
-          scene.remove(gameState.enemies[0].mesh);
-          gameState.enemies.shift();
-          gameState.kills++;
-        }
+        if (gameState.enemies[0].hp <= 0) { gameState.enemies.shift(); gameState.kills++; }
       }
     }
   });
@@ -1263,33 +736,23 @@ function updateGame(dt) {
   // Projéteis
   for (let i = gameState.projectiles.length - 1; i >= 0; i--) {
     const pr = gameState.projectiles[i];
-    pr.mesh.position.addScaledVector(pr.vel, dt);
+    pr.xRel += pr.dir * pr.speed * dt;
     pr.life -= dt;
-
     let hit = false;
-    if (gameState.bossActive && gameState.boss && pr.mesh.position.distanceTo(gameState.boss.mesh.position) < 4.5) {
-      damageBoss(pr.dmg);
-      hit = true;
+    if (gameState.bossActive && gameState.boss && Math.abs(pr.xRel - gameState.boss.xRel) < 0.05) {
+      damageBoss(pr.dmg); hit = true;
     }
-
     for (let j = gameState.enemies.length - 1; j >= 0; j--) {
-      if (pr.mesh.position.distanceTo(gameState.enemies[j].mesh.position) < 1.5) {
+      if (Math.abs(pr.xRel - gameState.enemies[j].xRel) < 0.035) {
         gameState.enemies[j].hp -= pr.dmg;
         if (gameState.enemies[j].hp <= 0) {
-          scene.remove(gameState.enemies[j].mesh);
           gameState.enemies.splice(j, 1);
-          gameState.kills++;
-          gameState.scrapItems++;
+          gameState.kills++; gameState.scrapItems++;
         }
-        hit = true;
-        break;
+        hit = true; break;
       }
     }
-
-    if (hit || pr.life <= 0) {
-      scene.remove(pr.mesh);
-      gameState.projectiles.splice(i, 1);
-    }
+    if (hit || pr.life <= 0 || pr.xRel < -0.1 || pr.xRel > 1.1) gameState.projectiles.splice(i, 1);
   }
 
   updateHUD();
@@ -1301,35 +764,26 @@ function damageTrain(amount) {
   const flash = document.getElementById('damage-flash');
   flash.style.opacity = '1';
   setTimeout(() => { flash.style.opacity = '0'; }, 180);
-
-  if (gameState.trainHp <= 0) {
-    endExpedition(false);
-  }
+  if (gameState.trainHp <= 0) endExpedition(false);
 }
 
 function damageBoss(amount) {
   if (!gameState.boss) return;
   gameState.boss.hp = Math.max(0, gameState.boss.hp - amount);
   document.getElementById('boss-hp-fill').style.width = ((gameState.boss.hp / gameState.boss.maxHp) * 100) + '%';
-
   if (gameState.boss.hp <= 0) {
-    scene.remove(gameState.boss.mesh);
     gameState.boss = null;
     gameState.bossActive = false;
     gameState.kills++;
     gameState.scrapItems += 3;
     gameState.coalItems += 2;
     window.soundFX.trainHorn();
-
     if (gameState.stageIndex >= STAGES.length - 1) {
       endExpedition(true);
     } else {
       gameState.stageIndex++;
       gameState.stageProgress = 0;
-      if (gameState.stageIndex === 9) {
-        // Colisão dramática no túnel de Europa após o Setor 9
-        damageTrain(15);
-      }
+      if (gameState.stageIndex === 9) damageTrain(15); // colisão no túnel de Europa
       applyStageEnvironment(gameState.stageIndex);
     }
   }
@@ -1348,12 +802,10 @@ function togglePause() {
   if (!gameState.running) return;
   gameState.paused = !gameState.paused;
   document.getElementById('pause-modal').classList.toggle('hidden', !gameState.paused);
-  if (gameState.paused && document.exitPointerLock) document.exitPointerLock();
 }
 
 function endExpedition(victory) {
   gameState.running = false;
-  if (document.exitPointerLock) document.exitPointerLock();
   document.getElementById('hud').classList.add('hidden');
   document.getElementById('gameover-modal').classList.remove('hidden');
   document.getElementById('end-title').textContent = victory ? '🏆 VITÓRIA EM EUROPA!' : '💀 EXPEDIÇÃO CONGELADA';
@@ -1364,17 +816,224 @@ function endExpedition(victory) {
   document.getElementById('end-kills').textContent = gameState.kills;
 }
 
-function restartCurrentRun() {
-  launchGame(gameState.mode);
-}
+function restartCurrentRun() { launchGame(gameState.mode); }
 
 function quitToMainMenu() {
   gameState.running = false;
-  if (document.exitPointerLock) document.exitPointerLock();
   document.getElementById('hud').classList.add('hidden');
   document.getElementById('pause-modal').classList.add('hidden');
   document.getElementById('gameover-modal').classList.add('hidden');
   document.getElementById('main-menu').classList.remove('hidden');
+}
+
+// ==================== RENDERIZAÇÃO 2D ====================
+let canvasShake = 1;
+let snowFlakes = [];
+for (let i = 0; i < 140; i++) {
+  snowFlakes.push({ x: Math.random(), y: Math.random(), speed: 0.1 + Math.random() * 0.2, size: 1 + Math.random() * 2 });
+}
+
+function drawBackground(stage, w, h) {
+  // Céu em gradiente conforme o setor
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, stage.sky);
+  grad.addColorStop(1, shadeColor(stage.sky, 25));
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Júpiter no horizonte (setor 5+)
+  if (gameState.stageIndex >= 4 && !stage.tunnel) {
+    ctx.save();
+    ctx.globalAlpha = 0.85;
+    const jr = h * 0.22;
+    const jx = w * 0.78, jy = h * 0.22;
+    const jGrad = ctx.createRadialGradient(jx - jr * 0.3, jy - jr * 0.3, jr * 0.1, jx, jy, jr);
+    jGrad.addColorStop(0, '#e8c69a');
+    jGrad.addColorStop(0.5, '#c98a4b');
+    jGrad.addColorStop(1, '#8a5a2b');
+    ctx.fillStyle = jGrad;
+    ctx.beginPath(); ctx.arc(jx, jy, jr, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  // Aurora (setores 5-6)
+  if (stage.aurora) {
+    ctx.save();
+    ctx.globalAlpha = 0.25 + Math.sin(performance.now() * 0.0006) * 0.08;
+    ctx.fillStyle = '#34d399';
+    ctx.beginPath();
+    ctx.moveTo(0, h * 0.12);
+    for (let x = 0; x <= w; x += 40) {
+      ctx.lineTo(x, h * 0.12 + Math.sin(x * 0.01 + performance.now() * 0.0008) * 18);
+    }
+    ctx.lineTo(w, 0); ctx.lineTo(0, 0); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+
+  // Parede/chão (textura do vagão, gerada no Pixelwright) a repetir horizontalmente
+  if (bgImage.complete && bgImage.naturalWidth > 0) {
+    const tileW = bgImage.width, tileH = bgImage.height;
+    const destH = h * 0.62;
+    const destW = destH * (tileW / tileH);
+    let startX = (bgScrollX % destW);
+    if (startX > 0) startX -= destW;
+    ctx.save();
+    ctx.globalAlpha = stage.tunnel ? 0.55 : 0.9;
+    for (let x = startX; x < w; x += destW) {
+      ctx.drawImage(bgImage, x, h * 0.36, destW, destH);
+    }
+    ctx.restore();
+    // tingir conforme o setor
+    ctx.save();
+    ctx.globalCompositeOperation = 'color';
+    ctx.globalAlpha = 0.35;
+    ctx.fillStyle = stage.ground;
+    ctx.fillRect(0, h * 0.36, w, destH);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = stage.ground;
+    ctx.fillRect(0, h * 0.7, w, h * 0.3);
+  }
+
+  // Neve contínua
+  ctx.fillStyle = '#ffffff';
+  const windMul = gameState.blizzard ? 3.2 : 1;
+  snowFlakes.forEach(f => {
+    f.y += f.speed * windMul * 0.01;
+    f.x += 0.0006 * windMul;
+    if (f.y > 1) { f.y = 0; f.x = Math.random(); }
+    if (f.x > 1) f.x = 0;
+    ctx.globalAlpha = gameState.blizzard ? 0.9 : 0.55;
+    ctx.fillRect(f.x * w, f.y * h, f.size, f.size);
+  });
+  ctx.globalAlpha = 1;
+}
+
+function shadeColor(hex, percent) {
+  const [r, g, b] = hexToRgb(hex);
+  const amt = Math.round(2.55 * percent);
+  return `rgb(${clamp(r - amt, 0, 255)},${clamp(g - amt, 0, 255)},${clamp(b - amt, 0, 255)})`;
+}
+
+function drawFurnace(w, h, groundY) {
+  const fx = FURNACE_X * w;
+  const flicker = 0.6 + Math.sin(performance.now() * 0.012) * 0.15 + Math.random() * 0.08;
+  ctx.save();
+  ctx.fillStyle = '#1f2937';
+  ctx.fillRect(fx - 26, groundY - 70, 52, 70);
+  ctx.globalAlpha = gameState.coalFuel > 0 ? flicker : 0.15;
+  ctx.fillStyle = '#f97316';
+  ctx.fillRect(fx - 16, groundY - 52, 32, 22);
+  ctx.restore();
+}
+
+function drawEntity(xRel, w, groundY, color, size, label) {
+  const x = xRel * w;
+  const bob = Math.sin(performance.now() * 0.006 + xRel * 20) * 4;
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.ellipse(x, groundY - size * 0.5 + bob, size * 0.5, size * 0.6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ef4444';
+  ctx.fillRect(x - size * 0.2, groundY - size * 0.75 + bob, size * 0.12, size * 0.1);
+  ctx.fillRect(x + size * 0.08, groundY - size * 0.75 + bob, size * 0.12, size * 0.1);
+  ctx.restore();
+}
+
+function drawBoss(boss, w, groundY) {
+  const x = boss.xRel * w;
+  const s = boss.scale * 90;
+  const stageColors = ['#93c5fd', '#38bdf8', '#64748b', '#0f766e', '#34d399', '#991b1b', '#334155', '#0ea5e9', '#bae6fd', '#075985'];
+  const color = stageColors[(boss.id - 1) % stageColors.length];
+  ctx.save();
+  ctx.translate(x, groundY - s * 0.5 + Math.sin(boss.phase) * 6);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(0, -s * 0.65);
+  ctx.lineTo(s * 0.4, -s * 0.1);
+  ctx.lineTo(s * 0.32, s * 0.5);
+  ctx.lineTo(-s * 0.32, s * 0.5);
+  ctx.lineTo(-s * 0.4, -s * 0.1);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#ef4444';
+  ctx.beginPath(); ctx.arc(-s * 0.12, -s * 0.3, s * 0.05, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(s * 0.12, -s * 0.3, s * 0.05, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+function drawPickup(p, w, groundY) {
+  const x = p.xRel * w;
+  const bob = Math.sin(performance.now() * 0.005 + p.bob) * 5;
+  ctx.save();
+  ctx.fillStyle = p.type === 'coal' ? '#f97316' : '#38bdf8';
+  ctx.fillRect(x - 9, groundY - 40 + bob, 18, 18);
+  ctx.restore();
+}
+
+function drawPlayer(w, groundY) {
+  const anim = player.anim;
+  const frame = getTintedFrame(anim, player.frame);
+  const scale = Math.max(3, Math.floor(window.innerHeight / 220));
+  const dw = 32 * scale, dh = 32 * scale;
+  const x = player.x * w;
+  const y = groundY - dh - player.y;
+  ctx.save();
+  ctx.translate(x, y);
+  if (player.facing < 0) { ctx.scale(-1, 1); ctx.drawImage(frame, -dw / 2, 0, dw, dh); }
+  else { ctx.drawImage(frame, -dw / 2, 0, dw, dh); }
+  ctx.restore();
+}
+
+function drawTeammates(w, groundY) {
+  gameState.teammates.forEach((mate, i) => {
+    const frame = getTintedFrame('idle', Math.floor(performance.now() / 400 + i) % ANIM_FRAMES.idle);
+    const scale = Math.max(3, Math.floor(window.innerHeight / 240));
+    const dw = 32 * scale, dh = 32 * scale;
+    ctx.drawImage(frame, mate.xRel * w - dw / 2, groundY - dh, dw, dh);
+  });
+}
+
+function render() {
+  if (!ctx || !canvas) return;
+  const w = canvas.width, h = canvas.height;
+  const stage = STAGES[gameState.stageIndex];
+  const groundY = h * 0.78;
+
+  ctx.save();
+  if (canvasShake > 1) {
+    ctx.translate((Math.random() - 0.5) * canvasShake, (Math.random() - 0.5) * canvasShake);
+  }
+
+  drawBackground(stage, w, h);
+  drawFurnace(w, h, groundY);
+  gameState.pickups.forEach(p => drawPickup(p, w, groundY));
+  drawTeammates(w, groundY);
+  gameState.enemies.forEach(en => drawEntity(en.xRel, w, groundY, '#1e293b', 70));
+  if (gameState.boss) drawBoss(gameState.boss, w, groundY);
+  drawPlayer(w, groundY);
+
+  // Projéteis
+  gameState.projectiles.forEach(pr => {
+    ctx.fillStyle = pr.speed > 1.5 ? '#38bdf8' : '#f97316';
+    ctx.beginPath();
+    ctx.arc(pr.xRel * w, groundY - 60, pr.speed > 1.5 ? 4 : 7, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  ctx.restore();
+}
+
+function mainLoop(ts) {
+  requestAnimationFrame(mainLoop);
+  const dt = Math.min((ts - lastTime) / 1000, 0.1) || 0;
+  lastTime = ts;
+  if (gameState.running) updateGame(dt);
+  if (gameState.running) render();
+
+  if (previewCtx) renderAvatarPreview(previewCtx, previewCanvas, ts);
+  if (editorCtx) renderAvatarPreview(editorCtx, editorCanvas, ts);
 }
 
 // ==================== EVENTOS DE INPUT (PC E MOBILE) ====================
@@ -1384,37 +1043,21 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Digit2') selectWeapon(1);
   if (e.code === 'Digit3') selectWeapon(2);
   if (e.code === 'KeyE') triggerInteract();
-  if (e.code === 'Space' && player.onGround) {
-    player.vel.y = 7.2;
-    player.onGround = false;
-  }
+  if (e.code === 'Space' && player.onGround) { player.vy = 7.5; player.onGround = false; }
   if (e.code === 'Escape' && gameState.running) togglePause();
 });
-
 window.addEventListener('keyup', e => { player.keys[e.code] = false; });
-
-window.addEventListener('mousemove', e => {
-  if (!gameState.running || gameState.paused) return;
-  if (document.pointerLockElement === document.body) {
-    const sens = 0.0018 * (settings.sensitivity / 5);
-    player.yaw -= e.movementX * sens;
-    player.pitch = THREE.MathUtils.clamp(player.pitch - e.movementY * sens, -1.2, 1.2);
-  }
-});
 
 window.addEventListener('mousedown', e => {
   if (!gameState.running || gameState.paused) return;
   if (e.button === 0) {
-    if (document.body.requestPointerLock && settings.controls !== 'mobile' && document.pointerLockElement !== document.body) {
-      document.body.requestPointerLock().catch(() => {});
-    }
     player.firing = true;
+    player.facing = e.clientX > window.innerWidth / 2 ? 1 : -1;
   }
 });
-
 window.addEventListener('mouseup', () => { player.firing = false; });
 
-// Controlos Táteis (Joystick e Câmara)
+// Controlos Táteis (Joystick e ações)
 const joyZone = document.getElementById('joystick-zone');
 const joyKnob = document.getElementById('joystick-knob');
 if (joyZone) {
@@ -1422,69 +1065,23 @@ if (joyZone) {
     e.preventDefault();
     const touch = e.touches[0];
     const rect = joyZone.getBoundingClientRect();
-    const dx = THREE.MathUtils.clamp((touch.clientX - (rect.left + 55)) / 40, -1, 1);
-    const dy = THREE.MathUtils.clamp((touch.clientY - (rect.top + 55)) / 40, -1, 1);
+    const dx = clamp((touch.clientX - (rect.left + 55)) / 40, -1, 1);
     player.joyX = dx;
-    player.joyY = dy;
-    joyKnob.style.transform = `translate(${dx * 28}px, ${dy * 28}px)`;
+    joyKnob.style.transform = `translate(${dx * 28}px, 0px)`;
   }, { passive: false });
-
-  joyZone.addEventListener('touchend', () => {
-    player.joyX = 0;
-    player.joyY = 0;
-    joyKnob.style.transform = 'translate(0px, 0px)';
-  });
+  joyZone.addEventListener('touchend', () => { player.joyX = 0; joyKnob.style.transform = 'translate(0px, 0px)'; });
 }
 
-let lastTouchX = 0, lastTouchY = 0;
 const lookZone = document.getElementById('look-zone');
 if (lookZone) {
-  lookZone.addEventListener('touchstart', e => {
-    lastTouchX = e.touches[0].clientX;
-    lastTouchY = e.touches[0].clientY;
-  }, { passive: true });
-
-  lookZone.addEventListener('touchmove', e => {
-    const t = e.touches[0];
-    const sens = 0.005 * (settings.sensitivity / 5);
-    player.yaw -= (t.clientX - lastTouchX) * sens;
-    player.pitch = THREE.MathUtils.clamp(player.pitch - (t.clientY - lastTouchY) * sens, -1.2, 1.2);
-    lastTouchX = t.clientX;
-    lastTouchY = t.clientY;
-  }, { passive: true });
+  lookZone.addEventListener('touchstart', () => { player.firing = true; }, { passive: true });
+  lookZone.addEventListener('touchend', () => { player.firing = false; }, { passive: true });
 }
 
 function mobileFire(state) { player.firing = state; }
-function mobileJump() {
-  if (player.onGround) {
-    player.vel.y = 7.2;
-    player.onGround = false;
-  }
-}
+function mobileJump() { if (player.onGround) { player.vy = 7.5; player.onGround = false; } }
 
-window.addEventListener('resize', () => {
-  if (camera && renderer) {
-    camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
-  }
+// Arranque
+window.addEventListener('DOMContentLoaded', () => {
+  requestAnimationFrame(mainLoop);
 });
-
-// Loop de Renderização Principal
-function animate() {
-  requestAnimationFrame(animate);
-  if (clock && gameState.running) {
-    const dt = Math.min(clock.getDelta(), 0.1);
-    updateGame(dt);
-    renderer.render(scene, camera);
-  }
-  if (previewRenderer && previewAvatarMesh) {
-    previewAvatarMesh.rotation.y += 0.015;
-    previewRenderer.render(previewScene, previewCamera);
-  }
-  if (editorRenderer && editorAvatarMesh) {
-    editorAvatarMesh.rotation.y += 0.015;
-    editorRenderer.render(editorScene, editorCamera);
-  }
-}
-animate();
