@@ -73,7 +73,7 @@
         <div class="mode-card" onclick="startSoloGame()">
           <div class="mode-icon">🚂</div>
           <h3>SOLO</h3>
-          <p>Comanda a locomotiva sozinho. Gere o carvão, repara o casco e enfrenta os 10 bosses.</p>
+          <p>Comanda a locomotiva sozinho. Gere a tua vida e o combustível e enfrenta os 10 bosses.</p>
         </div>
         <div class="mode-card" onclick="openMultiplayerHub()">
           <div class="mode-icon">👥</div>
@@ -194,9 +194,10 @@
             <span>CLASSE ATUAL</span>
             <strong id="class-badge">Fogueiro (COMUM)</strong>
             <p id="class-desc" class="hint-text"></p>
-            <button class="btn-secondary full-width" onclick="rollAvatarClass()">🎲 SORTEAR CLASSE (20 no total)</button>
+            <p class="hint-text">Carteira: <b id="wallet-coins">0</b> 🪙 moedas • <b id="wallet-scrap">0</b> 🔩 sucata</p>
+            <button class="btn-secondary full-width" id="reroll-btn" onclick="rerollAvatarClass()">🎲 GIRO DE CLASSE (1 grátis)</button>
             <p id="class-roll-result" class="hint-text"></p>
-            <p class="hint-text">10 Comuns (1/10) • 4 Raras (1/30) • 3 Épicas (1/60) • 2 Míticas (1/100) • 1 Secreta (1/455)</p>
+            <p class="hint-text">20 classes: 10 Comuns (1/10) • 4 Raras (1/30) • 3 Épicas (1/60) • 2 Míticas (1/100) • 1 Secreta (1/455). Depois do giro grátis, cada novo giro custa 100 de "moeda-sucata" (a média de moedas e sucata da tua carteira).</p>
           </div>
 
           <button class="btn-primary full-width" onclick="saveAvatarAndClose()">GUARDAR AVATAR</button>
@@ -360,6 +361,35 @@
         </div>
       </div>
       <button class="btn-ghost full-width" onclick="closeShop()">← Voltar à Expedição</button>
+    </div>
+  </div>
+
+  <!-- CABINE DE CONDUÇÃO (primeira pessoa, 3 alavancas) -->
+  <div id="cab-modal" class="overlay-screen hidden">
+    <div class="cab-interior">
+      <div class="cab-window">
+        <div class="cab-sky"></div>
+        <div class="cab-rail-glow"></div>
+      </div>
+      <h2>🚂 CABINE DE CONDUÇÃO</h2>
+      <div class="cab-levers">
+        <div class="lever-unit">
+          <span>ACELERADOR</span>
+          <input type="range" id="cab-throttle" min="0" max="100" value="70" orient="vertical" oninput="setThrottle(this.value)" />
+          <b id="cab-throttle-val">70%</b>
+        </div>
+        <div class="lever-unit">
+          <span>MODERADOR DE VELOCIDADE</span>
+          <input type="range" id="cab-limiter" min="20" max="100" value="100" orient="vertical" oninput="setLimiter(this.value)" />
+          <b id="cab-limiter-val">100%</b>
+        </div>
+        <div class="lever-unit">
+          <span>TRAVÃO</span>
+          <button id="cab-brake-btn" class="brake-lever" onmousedown="setBrake(true)" onmouseup="setBrake(false)" onmouseleave="setBrake(false)" ontouchstart="setBrake(true)" ontouchend="setBrake(false)">SEGURAR</button>
+        </div>
+      </div>
+      <p class="hint-text">Velocidade atual: <b id="cab-speed-readout">0</b> km/h</p>
+      <button class="btn-primary full-width" onclick="exitCab()">← Sair da Cabine (o comboio continua em marcha)</button>
     </div>
   </div>
 

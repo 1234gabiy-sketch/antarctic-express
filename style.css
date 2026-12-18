@@ -865,3 +865,77 @@ button:active {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==================== CABINE DE CONDUÇÃO (primeira pessoa, 3 alavancas) ==================== */
+.cab-interior {
+  position: relative;
+  width: min(92vw, 640px);
+  margin: 6vh auto;
+  padding: 24px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #11161f 0%, #05070a 70%);
+  border: 2px solid #2a3140;
+  box-shadow: 0 0 60px rgba(0, 0, 0, 0.7) inset, 0 0 30px rgba(0, 0, 0, 0.6);
+  color: var(--text);
+  text-align: center;
+}
+.cab-window {
+  position: relative;
+  height: 140px;
+  border-radius: 10px;
+  overflow: hidden;
+  margin-bottom: 14px;
+  border: 6px solid #1e2430;
+  box-shadow: 0 0 20px rgba(0, 0, 0, 0.6) inset;
+}
+.cab-sky {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, #16314f 0%, #9fb4c9 100%);
+}
+.cab-rail-glow {
+  position: absolute;
+  left: 50%;
+  bottom: -10px;
+  width: 260px;
+  height: 90px;
+  transform: translateX(-50%) perspective(200px) rotateX(55deg);
+  background: repeating-linear-gradient(90deg, #334155 0 6px, transparent 6px 36px);
+  opacity: 0.8;
+}
+.cab-levers {
+  display: flex;
+  justify-content: center;
+  gap: 34px;
+  margin: 18px 0;
+}
+.lever-unit {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.lever-unit input[type="range"][orient="vertical"] {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 20px;
+  height: 130px;
+  accent-color: var(--accent, #38bdf8);
+}
+.brake-lever {
+  width: 72px;
+  height: 90px;
+  border-radius: 10px;
+  border: 2px solid #ef4444;
+  background: rgba(239, 68, 68, 0.15);
+  color: #fecaca;
+  font-weight: 700;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.brake-lever:active {
+  background: rgba(239, 68, 68, 0.55);
+}
