@@ -1,14 +1,16 @@
 {
-  "name": "antarctic-express-megazord",
+  "name": "antarctic-express",
   "version": "1.0.0",
   "private": true,
-  "description": "ANTARCTIC EXPRESS static game and secure Megazord multi-agent API",
-  "type": "module",
+  "description": "ANTARCTIC EXPRESS: RUMO A EUROPA - servidor web + multijogador em tempo real (WebSocket)",
+  "type": "commonjs",
   "scripts": {
-    "start": "node server.js",
-    "test": "node --test"
+    "start": "node server.js"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=18"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
   }
 }

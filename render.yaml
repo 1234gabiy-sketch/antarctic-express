@@ -1,18 +1,10 @@
 services:
   - type: web
-    name: antarctic-express-megazord
-    runtime: node
+    name: antarctic-express
+    env: node
     plan: free
     buildCommand: npm install
     startCommand: npm start
-    healthCheckPath: /api/health
-    autoDeploy: true
     envVars:
-      - key: NODE_ENV
-        value: production
-      - key: AI_API_KEY
-        sync: false
-      - key: AI_MODEL
-        value: gpt-4o-mini
-      - key: AI_BASE_URL
-        value: https://api.openai.com/v1
+      - key: NODE_VERSION
+        value: 20.11.0

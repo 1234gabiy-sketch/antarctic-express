@@ -757,3 +757,111 @@ button:active {
     overflow-x: auto;
   }
 }
+
+/* ==================== CLASSES, MODS, MOCHILA E LOJA (pontos adicionais) ==================== */
+.class-box {
+  margin: 10px 0;
+  padding: 12px;
+  text-align: center;
+}
+.class-box span {
+  font-size: 0.72rem;
+  color: var(--muted);
+  letter-spacing: 0.08em;
+}
+.class-box strong {
+  display: block;
+  font-size: 1.05rem;
+  margin: 4px 0;
+}
+
+.mods-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 18px;
+  margin-top: 8px;
+}
+
+.backpack-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+.backpack-slot {
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  image-rendering: pixelated;
+}
+.backpack-slot.empty {
+  opacity: 0.35;
+}
+.backpack-slot img {
+  width: 22px;
+  height: 22px;
+  image-rendering: pixelated;
+}
+.backpack-slot span:last-child {
+  position: absolute;
+  bottom: 1px;
+  right: 3px;
+  font-size: 0.65rem;
+  color: var(--text);
+  text-shadow: 0 0 3px #000;
+}
+
+.timer-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 14px;
+  font-weight: 700;
+  min-width: 120px;
+}
+.timer-badge #hud-drive-status {
+  font-size: 0.65rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.weapon-slot.locked {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.shop-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+  margin: 14px 0;
+}
+.shop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.shop-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+@media (max-width: 768px) {
+  .mods-grid, .shop-columns {
+    grid-template-columns: 1fr;
+  }
+}

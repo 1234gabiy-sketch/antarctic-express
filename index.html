@@ -189,6 +189,16 @@
               <option value="none">Sem Chapéu (Clássico Careca)</option>
             </select>
           </label>
+
+          <div class="class-box glass-panel">
+            <span>CLASSE ATUAL</span>
+            <strong id="class-badge">Fogueiro (COMUM)</strong>
+            <p id="class-desc" class="hint-text"></p>
+            <button class="btn-secondary full-width" onclick="rollAvatarClass()">🎲 SORTEAR CLASSE (20 no total)</button>
+            <p id="class-roll-result" class="hint-text"></p>
+            <p class="hint-text">10 Comuns (1/10) • 4 Raras (1/30) • 3 Épicas (1/60) • 2 Míticas (1/100) • 1 Secreta (1/455)</p>
+          </div>
+
           <button class="btn-primary full-width" onclick="saveAvatarAndClose()">GUARDAR AVATAR</button>
         </div>
       </div>
@@ -225,6 +235,17 @@
           <input type="range" id="set-sens" min="1" max="10" value="5" onchange="applySettings()" />
         </label>
       </div>
+
+      <h3 style="margin-top:14px">MODS (modificadores independentes, como no Minecraft)</h3>
+      <div class="mods-grid">
+        <label class="setting-row"><span>🔥 Carvão Infinito</span><input type="checkbox" id="mod-infiniteCoal" onchange="applySettings()" /></label>
+        <label class="setting-row"><span>💥 Dano Duplo</span><input type="checkbox" id="mod-doubleDamage" onchange="applySettings()" /></label>
+        <label class="setting-row"><span>❄ Nevasca Permanente</span><input type="checkbox" id="mod-permaBlizzard" onchange="applySettings()" /></label>
+        <label class="setting-row"><span>🪐 Gravidade Reduzida</span><input type="checkbox" id="mod-lowGravity" onchange="applySettings()" /></label>
+        <label class="setting-row"><span>👹 Inimigos Rápidos</span><input type="checkbox" id="mod-fastEnemies" onchange="applySettings()" /></label>
+        <label class="setting-row"><span>💰 Saque Abundante</span><input type="checkbox" id="mod-richDrops" onchange="applySettings()" /></label>
+      </div>
+
       <button class="btn-primary full-width" onclick="closeSettingsModal()">APLICAR E FECHAR</button>
     </div>
   </div>
@@ -234,12 +255,17 @@
     <div class="glass-panel modal-box">
       <h2>MANUAL DO MAQUINISTA</h2>
       <ul class="howto-list">
-        <li><strong>🚂 O Comboio:</strong> Mantém a fornalha alimentada com <b>Carvão</b> (Tecla <b>E</b> junto à fornalha ou apanha caixas no gelo).</li>
-        <li><strong>🔧 Reparações:</strong> Usa a Chave Inglesa (Tecla <b>R</b> perto das paredes danificadas) para reparar o casco.</li>
+        <li><strong>🕹 Condução:</strong> O comboio só anda se fores à <b>alavanca central</b> e premires <b>E</b>. Sem isso não há setor!</li>
+        <li><strong>🔥 Combustível:</strong> Alimenta a fornalha (esquerda) com Carvão ou corpos de monstros abatidos (ambos vão para a mochila de 5 slots).</li>
+        <li><strong>❤ Vida e Combustível:</strong> Só precisas de gerir a tua vida e o combustível — simples assim.</li>
+        <li><strong>🏪 Área Segura:</strong> A meio de cada setor (120s contínuos à velocidade máxima) surge um mercador: vende saque por moedas, compra carvão, armas ou mais slots.</li>
+        <li><strong>🔩 Sucata ≠ 🪙 Moedas:</strong> Sucata melhora o comboio/armas; moedas compram-se coisas na loja. São recursos diferentes!</li>
+        <li><strong>🎲 Classes:</strong> Sorteia uma de 20 classes na personalização do avatar — comuns, raras, épicas, míticas e uma secreta.</li>
+        <li><strong>🛠 Mods:</strong> Ativa modificadores independentes nas Definições (como mods do Minecraft).</li>
         <li><strong>❄ Setores 1 a 6:</strong> Rota sobre carris congelados na Antártida. Cada setor termina com um Boss!</li>
         <li><strong>🧊 Setores 7 a 9:</strong> Acabam-se os carris! A locomotiva desliza sobre o gelo irregular em direção à lua Europa.</li>
         <li><strong>🕳 Setor 10 (Final):</strong> Após o impacto no túnel colossal de Europa, enfrenta o Leviatã Abissal!</li>
-        <li><strong>🎮 Controlos PC:</strong> WASD mover • Rato olhar • Clique Esq. disparar/usar • 1-3 trocar arma • E interagir • ESC pausa.</li>
+        <li><strong>🎮 Controlos PC:</strong> WASD/Setas mover em 4 direções • Espaço salta • Clique Esq. usar arma • 1-3 trocar arma • E interagir/conduzir • ESC pausa.</li>
       </ul>
       <button class="btn-primary full-width" onclick="closeAllModals()">ENTENDIDO!</button>
     </div>
@@ -265,6 +291,11 @@
         </div>
       </div>
 
+      <div class="timer-badge glass-panel">
+        <span id="hud-timer">2:00</span>
+        <span id="hud-drive-status">🔴 PARADO (vai à alavanca)</span>
+      </div>
+
       <button class="btn-pause" onclick="togglePause()">❚❚</button>
     </div>
 
@@ -279,24 +310,21 @@
           <div class="mini-bar"><div id="bar-hp" class="fill-hp"></div></div>
         </div>
         <div class="stat-item">
-          <span>🚂 CASCO</span>
-          <div class="mini-bar"><div id="bar-train" class="fill-train"></div></div>
-        </div>
-        <div class="stat-item">
-          <span>🔥 CARVÃO</span>
+          <span>🔥 COMBUSTÍVEL</span>
           <div class="mini-bar"><div id="bar-coal" class="fill-coal"></div></div>
         </div>
         <div class="resource-counters">
-          <span>🪨 Carvão: <b id="inv-coal">4</b></span>
           <span>🔩 Sucata: <b id="inv-scrap">3</b></span>
+          <span>🪙 Moedas: <b id="inv-coins">0</b></span>
         </div>
+        <div id="backpack-row" class="backpack-row"></div>
       </div>
 
       <div class="weapons-cluster glass-panel">
-        <button class="weapon-slot active" id="slot-1" onclick="selectWeapon(0)">[1] Carabina</button>
-        <button class="weapon-slot" id="slot-2" onclick="selectWeapon(1)">[2] Chave Rep.</button>
-        <button class="weapon-slot" id="slot-3" onclick="selectWeapon(2)">[3] Lança-Chamas</button>
-        <button class="btn-upgrade" onclick="upgradeTrainOrWeapon()">⬆ Melhorar (3 🔩)</button>
+        <button class="weapon-slot active" id="slot-1" onclick="selectWeapon(0)">[1] Pá</button>
+        <button class="weapon-slot locked" id="slot-2" onclick="selectWeapon(1)">[2] Carabina 🔒</button>
+        <button class="weapon-slot locked" id="slot-3" onclick="selectWeapon(2)">[3] Lança-Chamas 🔒</button>
+        <button class="btn-upgrade" onclick="upgradeTrainOrWeapon()">⬆ Melhorar c/ Sucata</button>
       </div>
     </div>
 
@@ -310,6 +338,28 @@
         <button class="mob-btn" onclick="mobileJump()">⬆ SALTAR</button>
         <button class="mob-btn" onclick="cycleWeaponMobile()">🔄 ARMA</button>
       </div>
+    </div>
+  </div>
+
+  <!-- LOJA DA ÁREA SEGURA -->
+  <div id="shop-modal" class="overlay-screen hidden">
+    <div class="glass-panel modal-box wide-modal">
+      <h2>🏪 ÁREA SEGURA: MERCADO DE GELO</h2>
+      <p class="hint-text">Moedas 🪙 são diferentes de sucata 🔩: ganham-se a vender itens aqui. Moedas: <b id="shop-coins">0</b></p>
+      <div class="shop-columns">
+        <div>
+          <h3>VENDER</h3>
+          <div id="shop-sell-list" class="shop-list"></div>
+        </div>
+        <div>
+          <h3>COMPRAR</h3>
+          <div class="shop-row"><span>🪨 2x Carvão</span><button class="btn-small" onclick="buyCoal()">Comprar (<span id="buy-coal-price">6</span> 🪙)</button></div>
+          <div class="shop-row"><span>🔫 Carabina</span><button class="btn-small" id="buy-rifle-btn" onclick="buyWeapon('rifle')">Comprar (<span id="buy-rifle-price">40</span> 🪙)</button></div>
+          <div class="shop-row"><span>🔥 Lança-Chamas</span><button class="btn-small" id="buy-flame-btn" onclick="buyWeapon('flame')">Comprar (<span id="buy-flame-price">70</span> 🪙)</button></div>
+          <div class="shop-row"><span>🎒 +1 Slot na Mochila</span><button class="btn-small" onclick="buyBackpack()">Comprar (<span id="buy-backpack-price">35</span> 🪙)</button></div>
+        </div>
+      </div>
+      <button class="btn-ghost full-width" onclick="closeShop()">← Voltar à Expedição</button>
     </div>
   </div>
 

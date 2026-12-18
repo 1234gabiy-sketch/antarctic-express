@@ -14,20 +14,67 @@ const STAGES = [
   { id: 10, name: "SETOR 10: TÚNEL ABISSAL DE EUROPA", tracks: false, boss: "LEVIATÃ DO NÚCLEO DE EUROPA", sky: "#020617", ground: "#123049", tunnel: true }
 ];
 
+const STAGE_SECONDS = 120; // cada setor dura exatamente 2 minutos de condução contínua
+const SAFEZONE_AT = 60;    // área segura/loja ao meio da fase (120 -> 60 restantes)
+const SAFEZONE_WINDOW = 20; // segundos de janela em que a loja está acessível
+
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 function lerp(a, b, t) { return a + (b - a) * t; }
+
+// ==================== 20 CLASSES DE AVATAR (raridade ponderada) ====================
+// peso = 1/denom; comuns 1/10, raros 1/30, épicos 1/60, míticos 1/100, secreto 1/455
+const CLASSES = [
+  { id: 'fogueiro', name: 'Fogueiro', rarity: 'comum', denom: 10, desc: 'Combustível rende +15%.', bonus: { fuelEff: 0.15 } },
+  { id: 'batedor', name: 'Batedor de Gelo', rarity: 'comum', denom: 10, desc: '+10% velocidade de movimento.', bonus: { speed: 0.10 } },
+  { id: 'atirador', name: 'Atirador Nortenho', rarity: 'comum', denom: 10, desc: '+10% cadência de tiro.', bonus: { fireRate: 0.10 } },
+  { id: 'ferreiro', name: 'Ferreiro de Bordo', rarity: 'comum', denom: 10, desc: 'Melhorias do comboio custam -1 sucata.', bonus: { repairDiscount: 1 } },
+  { id: 'cacador', name: 'Caçador de Criaturas', rarity: 'comum', denom: 10, desc: '+15% sucata largada por inimigos.', bonus: { scrapDrop: 0.15 } },
+  { id: 'explorador', name: 'Explorador Ártico', rarity: 'comum', denom: 10, desc: '+1 slot inicial na mochila.', bonus: { backpack: 1 } },
+  { id: 'mercador', name: 'Mercador Ambulante', rarity: 'comum', denom: 10, desc: 'Preços na loja -10%.', bonus: { shopDiscount: 0.10 } },
+  { id: 'resistente', name: 'Peito-de-Ferro', rarity: 'comum', denom: 10, desc: '+15 vida máxima.', bonus: { maxHp: 15 } },
+  { id: 'recruta', name: 'Recruta Veterano', rarity: 'comum', denom: 10, desc: 'Começa com +10 moedas.', bonus: { startCoins: 10 } },
+  { id: 'engenheiro', name: 'Engenheiro Júnior', rarity: 'comum', denom: 10, desc: 'Combustível gasto -10%.', bonus: { fuelEff: 0.10 } },
+  { id: 'piromante', name: 'Piromante', rarity: 'raro', denom: 30, desc: 'Lança-chamas causa +25% dano.', bonus: { flameDmg: 0.25 } },
+  { id: 'duelista', name: 'Duelista Polar', rarity: 'raro', denom: 30, desc: '+20% dano de carabina.', bonus: { rifleDmg: 0.20 } },
+  { id: 'sobrevivente', name: 'Sobrevivente Nato', rarity: 'raro', denom: 30, desc: '+25 vida máxima, regenera devagar.', bonus: { maxHp: 25, regen: 0.5 } },
+  { id: 'saqueador', name: 'Saqueador de Gelo', rarity: 'raro', denom: 30, desc: '+30% sucata e moedas de saque.', bonus: { scrapDrop: 0.3, coinDrop: 0.3 } },
+  { id: 'maquinista_chefe', name: 'Maquinista-Chefe', rarity: 'epico', denom: 60, desc: 'Condução mais eficiente: combustível -20%.', bonus: { fuelEff: 0.2 } },
+  { id: 'cacador_elite', name: 'Caçador de Elite', rarity: 'epico', denom: 60, desc: '+35% dano em todas as armas.', bonus: { allDmg: 0.35 } },
+  { id: 'guardiao', name: 'Guardião do Comboio', rarity: 'epico', denom: 60, desc: '+40 vida máxima, -15% dano recebido.', bonus: { maxHp: 40, dmgReduction: 0.15 } },
+  { id: 'lenda_glacial', name: 'Lenda Glacial', rarity: 'mitico', denom: 100, desc: '+25% velocidade e +50% cadência de tiro.', bonus: { speed: 0.25, fireRate: 0.5 } },
+  { id: 'arcano_europa', name: 'Arcano de Europa', rarity: 'mitico', denom: 100, desc: 'O combustível nunca desce abaixo de 20%.', bonus: { fuelFloor: 20 } },
+  { id: 'herdeiro_leviata', name: 'Herdeiro do Leviatã', rarity: 'secreto', denom: 455, desc: 'LENDÁRIO: +50% dano, +30% velocidade e cadência, +60 vida.', bonus: { allDmg: 0.5, speed: 0.3, fireRate: 0.3, maxHp: 60, fuelEff: 0.3 } }
+];
+const RARITY_COLORS = { comum: '#94a3b8', raro: '#38bdf8', epico: '#a855f7', mitico: '#f97316', secreto: '#facc15' };
+
+function rollClass() {
+  const weights = CLASSES.map(c => 1 / c.denom);
+  const total = weights.reduce((a, b) => a + b, 0);
+  let r = Math.random() * total;
+  for (let i = 0; i < CLASSES.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return CLASSES[i];
+  }
+  return CLASSES[CLASSES.length - 1];
+}
+function getClassById(id) { return CLASSES.find(c => c.id === id) || CLASSES[0]; }
+function getClassBonus() { return getClassById(avatarConfig.classId).bonus || {}; }
 
 // Estado Global do Utilizador e Definições
 let currentUser = null;
 let authMode = 'login';
-let settings = { sound: true, controls: 'auto', gameMode: 'campaign', sensitivity: 5 };
+let settings = {
+  sound: true, controls: 'auto', gameMode: 'campaign', sensitivity: 5,
+  mods: { infiniteCoal: false, doubleDamage: false, permaBlizzard: false, lowGravity: false, fastEnemies: false, richDrops: false }
+};
 
 let avatarConfig = {
   head: '#c98a6b',   // tom de pele
   torso: '#8f2f3d',  // cor do casaco (rampa "cloth")
   arms: '#5fa8c9',   // tom dos óculos de neve (rampa "ice")
   legs: '#6b4532',   // cor das calças/botas (rampa "leather")
-  hat: 'ushanka'
+  hat: 'ushanka',
+  classId: 'fogueiro'
 };
 
 // Estado Multijogador
@@ -37,11 +84,47 @@ let mockRooms = [
   { code: '774120', name: 'Caçadores de Europa', diff: 'hard', pvp: 'on', mod: 'blizzard', players: ['ProRobloxPT'] }
 ];
 
+// ==================== LIGAÇÃO MULTIJOGADOR REAL (WebSocket, opcional) ====================
+// Quando este site corre como Web Service no Render (ver server.js), liga-se automaticamente
+// ao mesmo anfitrião em /ws. Se o servidor não existir (ex.: ainda em Static Site), falha em
+// silêncio e o jogo continua em solo sem "bots" falsos.
+const MultiplayerClient = {
+  ws: null, connected: false, remotePlayers: {}, myId: null,
+  connect(roomCode) {
+    try {
+      const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+      this.ws = new WebSocket(proto + location.host + '/ws');
+      this.ws.onopen = () => {
+        this.connected = true;
+        this.send({ type: 'join', room: roomCode, name: currentUser, avatar: avatarConfig });
+      };
+      this.ws.onmessage = (ev) => {
+        try { this.handleMessage(JSON.parse(ev.data)); } catch (e) { /* ignore */ }
+      };
+      this.ws.onclose = () => { this.connected = false; this.remotePlayers = {}; };
+      this.ws.onerror = () => { this.connected = false; };
+    } catch (e) { this.connected = false; }
+  },
+  handleMessage(msg) {
+    if (msg.type === 'welcome') this.myId = msg.id;
+    else if (msg.type === 'state') {
+      const next = {};
+      (msg.players || []).forEach(p => { if (p.id !== this.myId) next[p.id] = p; });
+      this.remotePlayers = next;
+    } else if (msg.type === 'room_config' && activeRoom) {
+      Object.assign(activeRoom, msg.config);
+    }
+  },
+  send(obj) { if (this.ws && this.connected) { try { this.ws.send(JSON.stringify(obj)); } catch (e) {} } },
+  sendState() {
+    this.send({ type: 'state', x: player.x, depth: player.depth, anim: player.anim, frame: player.frame, facing: player.facing, hp: gameState.playerHp });
+  },
+  disconnect() { if (this.ws) { try { this.ws.close(); } catch (e) {} } this.ws = null; this.connected = false; this.remotePlayers = {}; }
+};
+
 // ==================== CARREGAMENTO DE SPRITES (gerados no Pixelwright) ====================
 const SPRITE_BASE = 'assets/sprites/maquinista/';
-const ANIM_FRAMES = {
-  idle: 4, walk: 11, jump: 4, shoot: 5
-};
+const ANIM_FRAMES = { idle: 4, walk: 11, jump: 4, shoot: 5 };
 const rawSprites = {}; // nome -> [Image,...]
 const spriteLoadPromises = [];
 
@@ -56,9 +139,24 @@ Object.entries(ANIM_FRAMES).forEach(([anim, count]) => {
   }
 });
 
-const bgImage = new Image();
-spriteLoadPromises.push(new Promise(res => { bgImage.onload = res; bgImage.onerror = res; }));
-bgImage.src = 'assets/scene/vagao_background.png';
+function loadSingle(path) {
+  const img = new Image();
+  spriteLoadPromises.push(new Promise(res => { img.onload = res; img.onerror = res; }));
+  img.src = path;
+  return img;
+}
+
+const bgImage = loadSingle('assets/scene/vagao_background.png');
+const locoImage = loadSingle('assets/sprites/locomotiva/locomotiva.png');
+const railImage = loadSingle('assets/tiles/trilhos.png');
+const enemyImage = loadSingle('assets/sprites/espectro/idle_00.png');
+const ICONS = {
+  coal: loadSingle('assets/sprites/icones/carvao.png'),
+  scrap: loadSingle('assets/sprites/icones/sucata.png'),
+  shovel: loadSingle('assets/sprites/icones/pa.png'),
+  corpse: loadSingle('assets/sprites/icones/corpo_combustivel.png'),
+  coin: loadSingle('assets/sprites/icones/moeda.png')
+};
 
 // Rampas de cor originais do pixel art (para recoloração por canvas, cores aproximadas em RGB)
 const RAMPS = {
@@ -73,7 +171,6 @@ function hexToRgb(hex) {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-// Deriva uma rampa de tons a partir de uma cor base, mantendo o contraste relativo da rampa original
 function deriveRamp(baseHex, originalRamp) {
   const base = hexToRgb(baseHex);
   const mid = originalRamp[Math.floor(originalRamp.length / 2)];
@@ -91,7 +188,6 @@ function colorDist(a, b) {
   return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
 }
 
-// Recolore um frame (Image) trocando pixels de cada rampa reconhecida pela rampa derivada da cor escolhida
 function recolorFrame(img, cfg) {
   const off = document.createElement('canvas');
   off.width = img.width || 32;
@@ -110,7 +206,7 @@ function recolorFrame(img, cfg) {
   for (let i = 0; i < px.length; i += 4) {
     if (px[i + 3] === 0) continue;
     const cur = [px[i], px[i + 1], px[i + 2]];
-    let best = null, bestDist = 26, bestRamp = null, bestIdx = -1;
+    let bestDist = 26, bestRamp = null, bestIdx = -1;
     [[RAMPS.cloth, clothRamp], [RAMPS.leather, leatherRamp], [RAMPS.ice, iceRamp], [RAMPS.skin, skinRamp]].forEach(([orig, derived]) => {
       orig.forEach((step, idx) => {
         const d = colorDist(cur, step);
@@ -127,13 +223,11 @@ function recolorFrame(img, cfg) {
   return off;
 }
 
-let tintedCache = {}; // "anim_i" -> canvas, invalidado quando o avatar muda
+let tintedCache = {};
 function invalidateTint() { tintedCache = {}; }
 function getTintedFrame(anim, i) {
   const key = anim + '_' + i;
-  if (!tintedCache[key]) {
-    tintedCache[key] = recolorFrame(rawSprites[anim][i], avatarConfig);
-  }
+  if (!tintedCache[key]) tintedCache[key] = recolorFrame(rawSprites[anim][i], avatarConfig);
   return tintedCache[key];
 }
 
@@ -143,35 +237,39 @@ let previewCanvas, previewCtx, editorCanvas, editorCtx;
 let lastTime = 0;
 let bgScrollX = 0;
 
-let gameState = {
-  running: false, paused: false, mode: 'solo',
-  stageIndex: 0, stageProgress: 0,
-  trainSpeed: 90, trainHp: 100, maxTrainHp: 100,
-  coalFuel: 75, playerHp: 100,
-  coalItems: 4, scrapItems: 3,
-  weaponIndex: 0, weaponLevel: 1,
-  kills: 0, blizzard: false,
-  bossActive: false, boss: null,
-  enemies: [], pickups: [], projectiles: [], teammates: []
-};
+const DRIVE_X = 0.5;     // posição relativa da alavanca de condução (centro do comboio, "no meio")
+const FURNACE_X = 0.14;  // posição relativa da fornalha
+
+const ITEM_SLOTS_BASE = 5; // mochila clássica de 5 slots (carvão / combustível de corpos)
+
+function freshGameState() {
+  return {
+    running: false, paused: false, mode: 'solo',
+    stageIndex: 0,
+    phase: 'boarding',      // boarding -> driving -> (safezone) -> boss
+    stageTimer: STAGE_SECONDS,
+    safezoneUsed: false, shopOpen: false,
+    driving: false,
+    trainSpeed: 90,
+    coalFuel: 75, playerHp: 100, playerMaxHp: 100,
+    scrap: 3, coins: 0,
+    inventory: [{ type: 'coal', qty: 4 }],
+    maxSlots: ITEM_SLOTS_BASE,
+    weaponSlots: ['shovel'],   // começa só com a pá; carabina/lança-chamas desbloqueiam-se na loja
+    weaponIndex: 0, weaponLevel: 1,
+    kills: 0, blizzard: false,
+    bossActive: false, boss: null,
+    enemies: [], pickups: [], projectiles: [], teammates: []
+  };
+}
+let gameState = freshGameState();
 
 const player = {
-  x: 0.5, // 0..1 posição relativa no convés (horizontal)
-  y: 0,   // deslocamento vertical (salto)
-  vy: 0,
-  onGround: true,
-  facing: 1, // 1 direita, -1 esquerda
-  anim: 'idle',
-  frame: 0,
-  frameTimer: 0,
-  moving: false,
-  keys: {},
-  joyX: 0,
-  firing: false,
-  fireCooldown: 0
+  x: 0.5, y: 0, vy: 0, onGround: true,
+  depth: 1,          // 0 = junto ao exterior/parapeito, 1 = junto à parede (também "para cima/baixo")
+  facing: 1, anim: 'idle', frame: 0, frameTimer: 0, moving: false,
+  keys: {}, joyX: 0, joyY: 0, firing: false, fireCooldown: 0
 };
-
-const FURNACE_X = 0.12; // posição relativa da fornalha no convés
 
 // ==================== AUTENTICAÇÃO E PERSISTÊNCIA ====================
 function switchAuthTab(mode) {
@@ -198,14 +296,12 @@ function handleAuthSubmit() {
     localStorage.setItem('ae_users', JSON.stringify(db));
   } else {
     if (!db[user] || db[user].pass !== pass) { err.textContent = 'Conta não encontrada ou palavra-passe incorreta!'; return; }
-    if (db[user].avatar) avatarConfig = db[user].avatar;
+    if (db[user].avatar) avatarConfig = Object.assign({}, avatarConfig, db[user].avatar);
   }
   loginSuccess(user);
 }
 
-function quickGuestLogin() {
-  loginSuccess('Maquinista_' + Math.floor(100 + Math.random() * 899));
-}
+function quickGuestLogin() { loginSuccess('Maquinista_' + Math.floor(100 + Math.random() * 899)); }
 
 function loginSuccess(username) {
   currentUser = username;
@@ -214,12 +310,35 @@ function loginSuccess(username) {
   document.getElementById('main-menu').classList.remove('hidden');
   window.soundFX.init();
   initAvatarPreviews();
+  updateClassBadge();
 }
 
 function logoutUser() {
   currentUser = null;
   document.getElementById('main-menu').classList.add('hidden');
   document.getElementById('auth-screen').classList.remove('hidden');
+}
+
+// ==================== CLASSES DO AVATAR ====================
+function updateClassBadge() {
+  const cls = getClassById(avatarConfig.classId);
+  const el = document.getElementById('class-badge');
+  if (!el) return;
+  el.textContent = `${cls.name} (${cls.rarity.toUpperCase()})`;
+  el.style.color = RARITY_COLORS[cls.rarity];
+  const desc = document.getElementById('class-desc');
+  if (desc) desc.textContent = cls.desc;
+}
+
+function rollAvatarClass() {
+  const cls = rollClass();
+  avatarConfig.classId = cls.id;
+  updateClassBadge();
+  window.soundFX.collect();
+  const resultEl = document.getElementById('class-roll-result');
+  if (resultEl) {
+    resultEl.innerHTML = `Resultado: <b style="color:${RARITY_COLORS[cls.rarity]}">${cls.name}</b> — ${cls.rarity.toUpperCase()}<br><span class="hint-text">${cls.desc}</span>`;
+  }
 }
 
 // ==================== PRÉ-VISUALIZAÇÃO DO AVATAR (sprite 2D recolorido) ====================
@@ -245,6 +364,9 @@ function openAvatarModal() {
   document.getElementById('av-arms').value = avatarConfig.arms;
   document.getElementById('av-legs').value = avatarConfig.legs;
   document.getElementById('av-hat').value = avatarConfig.hat;
+  updateClassBadge();
+  const resultEl = document.getElementById('class-roll-result');
+  if (resultEl) resultEl.innerHTML = '';
 
   const box = document.getElementById('avatar-editor-preview');
   if (box && !editorCanvas) {
@@ -279,7 +401,6 @@ function saveAvatarAndClose() {
 }
 
 function drawAvatarAccessory(targetCtx, cx, cy, scale) {
-  // O dropdown de chapéu desenha um pequeno acessório extra sobre a cabeça, já que o sprite base inclui o capuz
   targetCtx.save();
   targetCtx.translate(cx, cy);
   if (avatarConfig.hat === 'conductor') {
@@ -315,7 +436,7 @@ function renderAvatarPreview(targetCtx, canvasEl, t) {
 
 // ==================== MENUS E MULTIJOGADOR ====================
 function closeAllModals() {
-  ['play-modal', 'mp-hub-modal', 'mp-lobby-modal', 'avatar-modal', 'settings-modal', 'howto-modal'].forEach(id => {
+  ['play-modal', 'mp-hub-modal', 'mp-lobby-modal', 'avatar-modal', 'settings-modal', 'howto-modal', 'shop-modal'].forEach(id => {
     document.getElementById(id).classList.add('hidden');
   });
 }
@@ -328,6 +449,10 @@ function openSettingsModal(from) {
   settingsReturnTarget = from;
   closeAllModals();
   document.getElementById('settings-modal').classList.remove('hidden');
+  Object.entries(settings.mods).forEach(([key, val]) => {
+    const el = document.getElementById('mod-' + key);
+    if (el) el.checked = val;
+  });
 }
 function closeSettingsModal() { document.getElementById('settings-modal').classList.add('hidden'); }
 
@@ -336,6 +461,10 @@ function applySettings() {
   settings.controls = document.getElementById('set-controls').value;
   settings.gameMode = document.getElementById('set-gamemode').value;
   settings.sensitivity = parseInt(document.getElementById('set-sens').value, 10);
+  Object.keys(settings.mods).forEach(key => {
+    const el = document.getElementById('mod-' + key);
+    if (el) settings.mods[key] = el.checked;
+  });
   window.soundFX.setEnabled(settings.sound);
   updateControlVisibility();
 }
@@ -387,7 +516,7 @@ function createMultiplayerRoom() {
     diff: document.getElementById('room-diff-select').value,
     pvp: document.getElementById('room-pvp-select').value,
     mod: document.getElementById('room-modifier-select').value,
-    players: [currentUser, 'Bot_Bruno', 'Bot_Guilherme']
+    players: [currentUser]
   };
   mockRooms.unshift(room);
   enterLobby(code);
@@ -402,7 +531,7 @@ function joinRoomByCode() {
   }
   let room = mockRooms.find(r => r.code === code);
   if (!room) {
-    room = { code, name: 'Comboio #' + code, diff: 'normal', pvp: 'off', mod: 'standard', players: ['Anfitrião_' + code.slice(0, 2), currentUser] };
+    room = { code, name: 'Comboio #' + code, diff: 'normal', pvp: 'off', mod: 'standard', players: [currentUser] };
     mockRooms.push(room);
   } else if (!room.players.includes(currentUser)) {
     room.players.push(currentUser);
@@ -422,7 +551,8 @@ function enterLobby(code) {
   document.getElementById('lobby-pvp-status').textContent = 'PvP: ' + (activeRoom.pvp === 'on' ? 'Ativado' : 'Desativado');
   document.getElementById('lobby-mod-status').textContent = 'Modo: ' + activeRoom.mod;
   const grid = document.getElementById('lobby-players-list');
-  grid.innerHTML = activeRoom.players.map(p => `<div class="glass-panel" style="padding:10px;text-align:center">${p}</div>`).join('');
+  grid.innerHTML = activeRoom.players.map(p => `<div class="glass-panel" style="padding:10px;text-align:center">${p}</div>`).join('')
+    + '<div class="glass-panel" style="padding:10px;text-align:center;color:var(--muted)">⏳ Ligação em tempo real via servidor Render (quando disponível)</div>';
 }
 
 function leaveLobby() {
@@ -458,29 +588,28 @@ function launchGame(mode) {
 
   if (!canvas) initCanvas();
 
-  Object.assign(gameState, {
-    running: true, paused: false, mode,
-    stageIndex: 0, stageProgress: 0,
-    trainSpeed: settings.gameMode === 'turbo' ? 125 : 90,
-    trainHp: 100, maxTrainHp: 100,
-    coalFuel: activeRoom?.mod === 'rich_coal' ? 100 : 75,
-    playerHp: 100,
-    coalItems: activeRoom?.mod === 'rich_coal' ? 8 : 4,
-    scrapItems: 3,
-    weaponIndex: 0, weaponLevel: 1, kills: 0,
-    blizzard: activeRoom?.mod === 'blizzard',
-    bossActive: false, boss: null,
-    enemies: [], pickups: [], projectiles: [], teammates: []
-  });
+  const bonus = getClassBonus();
+  gameState = freshGameState();
+  gameState.mode = mode;
+  gameState.running = true;
+  gameState.trainSpeed = settings.gameMode === 'turbo' ? 125 : 90;
+  gameState.coalFuel = activeRoom?.mod === 'rich_coal' || settings.mods.infiniteCoal ? 100 : 75;
+  gameState.playerMaxHp = 100 + (bonus.maxHp || 0);
+  gameState.playerHp = gameState.playerMaxHp;
+  gameState.scrap = 3;
+  gameState.coins = bonus.startCoins || 0;
+  gameState.maxSlots = ITEM_SLOTS_BASE + (bonus.backpack || 0);
+  gameState.inventory = [{ type: 'coal', qty: 4 }];
+  gameState.blizzard = activeRoom?.mod === 'blizzard' || settings.mods.permaBlizzard;
 
-  player.x = 0.5; player.y = 0; player.vy = 0; player.onGround = true;
+  player.x = 0.5; player.y = 0; player.vy = 0; player.onGround = true; player.depth = 1;
   player.anim = 'idle'; player.frame = 0; player.frameTimer = 0;
   bgScrollX = 0;
 
   if (mode === 'multiplayer' && activeRoom) {
-    activeRoom.players.slice(1).forEach((name, i) => {
-      gameState.teammates.push({ name, xRel: 0.3 + i * 0.15, shootTimer: 0 });
-    });
+    MultiplayerClient.connect(activeRoom.code);
+  } else {
+    MultiplayerClient.disconnect();
   }
 
   applyStageEnvironment(0);
@@ -504,21 +633,45 @@ function applyStageEnvironment(index) {
   document.getElementById('boss-hud').classList.add('hidden');
   gameState.bossActive = false;
   gameState.boss = null;
+  gameState.phase = 'boarding';
+  gameState.driving = false;
+  gameState.stageTimer = STAGE_SECONDS;
+  gameState.safezoneUsed = false;
+  gameState.shopOpen = false;
 }
 
-// ==================== BOSSES E CRIATURAS (silhuetas 2D proceduralmente desenhadas) ====================
+// ==================== CONDUÇÃO DO COMBOIO (obrigatória para avançar) ====================
+function tryEngageDriving() {
+  if (gameState.bossActive) return;
+  if (Math.abs(player.x - DRIVE_X) > 0.07 || player.depth < 0.5) return;
+  if (gameState.coalFuel <= 0) {
+    flashPrompt('Sem combustível suficiente para arrancar!');
+    return;
+  }
+  gameState.driving = true;
+  gameState.phase = 'driving';
+  window.soundFX.trainHorn();
+}
+
+function flashPrompt(text) {
+  const banner = document.getElementById('event-banner');
+  banner.textContent = '⚠ ' + text;
+  banner.classList.remove('hidden');
+  clearTimeout(flashPrompt._t);
+  flashPrompt._t = setTimeout(() => banner.classList.add('hidden'), 2200);
+}
+
+// ==================== BOSSES E CRIATURAS ====================
 function spawnStageBoss(stage) {
   gameState.bossActive = true;
+  gameState.phase = 'boss';
+  gameState.driving = false;
   window.soundFX.bossRoar();
   const isFinal = stage.id === 10;
   const mult = activeRoom?.diff === 'brutal' ? 1.6 : (activeRoom?.diff === 'hard' ? 1.3 : 1);
   const maxHp = Math.round((280 + stage.id * 95) * mult);
 
-  gameState.boss = {
-    id: stage.id, hp: maxHp, maxHp,
-    xRel: 0.92, phase: 0, attackTimer: 0,
-    scale: isFinal ? 1.5 : 1.0
-  };
+  gameState.boss = { id: stage.id, hp: maxHp, maxHp, xRel: 0.92, phase: 0, attackTimer: 0, scale: isFinal ? 1.5 : 1.0 };
 
   document.getElementById('boss-name-label').textContent = '⚠ ' + stage.boss;
   document.getElementById('boss-hud').classList.remove('hidden');
@@ -526,132 +679,309 @@ function spawnStageBoss(stage) {
 }
 
 function spawnEnemy() {
+  const speedMul = settings.mods.fastEnemies ? 1.6 : 1;
   gameState.enemies.push({
     xRel: 1.05 + Math.random() * 0.15,
-    hp: 35 + gameState.stageIndex * 8,
-    attackCd: 1.5,
-    bob: Math.random() * 10
+    depth: Math.random() > 0.5 ? 1 : 0,
+    hp: (35 + gameState.stageIndex * 8) * speedMul,
+    attackCd: 1.5, bob: Math.random() * 10
   });
 }
 
 function spawnPickup() {
-  const isCoal = Math.random() > 0.45;
-  gameState.pickups.push({
-    xRel: 0.15 + Math.random() * 0.7,
-    type: isCoal ? 'coal' : 'scrap',
-    life: 22,
-    bob: Math.random() * 10
-  });
+  const roll = Math.random();
+  const type = roll > 0.55 ? 'coal' : (roll > 0.2 ? 'scrap' : 'coin');
+  gameState.pickups.push({ xRel: 0.15 + Math.random() * 0.7, depth: Math.random() > 0.5 ? 1 : 0, type, life: 22, bob: Math.random() * 10 });
+}
+
+// ==================== MOCHILA (5 SLOTS) ====================
+function addToInventory(type, qty) {
+  const existing = gameState.inventory.find(it => it.type === type && it.qty < 99);
+  if (existing) { existing.qty += qty; return true; }
+  if (gameState.inventory.length < gameState.maxSlots) {
+    gameState.inventory.push({ type, qty });
+    return true;
+  }
+  flashPrompt('Mochila cheia! Vende itens numa área segura.');
+  return false;
+}
+
+function consumeFromInventory(type, qty) {
+  const slot = gameState.inventory.find(it => it.type === type);
+  if (!slot || slot.qty < qty) return false;
+  slot.qty -= qty;
+  if (slot.qty <= 0) gameState.inventory = gameState.inventory.filter(it => it !== slot);
+  return true;
+}
+
+function renderInventoryHUD() {
+  const row = document.getElementById('backpack-row');
+  if (!row) return;
+  row.innerHTML = '';
+  for (let i = 0; i < gameState.maxSlots; i++) {
+    const it = gameState.inventory[i];
+    const div = document.createElement('div');
+    div.className = 'backpack-slot' + (it ? '' : ' empty');
+    if (it) {
+      const img = ICONS[it.type];
+      div.innerHTML = (img && img.complete) ? `<img src="${img.src}" alt="${it.type}"/><span>${it.qty}</span>` : `<span>${it.type[0].toUpperCase()}</span><span>${it.qty}</span>`;
+    }
+    row.appendChild(div);
+  }
 }
 
 // ==================== ARMAS, INTERAÇÃO E MELHORIAS ====================
 function selectWeapon(idx) {
+  if (idx >= gameState.weaponSlots.length) return;
   gameState.weaponIndex = idx;
-  [0, 1, 2].forEach(i => document.getElementById('slot-' + (i + 1)).classList.toggle('active', i === idx));
-}
-
-function cycleWeaponMobile() { selectWeapon((gameState.weaponIndex + 1) % 3); }
-
-function fireWeapon() {
-  if (player.fireCooldown > 0) return;
-
-  if (gameState.weaponIndex === 1) { // Chave de reparação
-    player.fireCooldown = 0.45;
-    window.soundFX.repairWrench();
-    if (gameState.scrapItems > 0 && gameState.trainHp < gameState.maxTrainHp) {
-      gameState.scrapItems--;
-      gameState.trainHp = Math.min(gameState.maxTrainHp, gameState.trainHp + 22);
-    }
-    return;
-  }
-
-  const isFlame = gameState.weaponIndex === 2;
-  player.fireCooldown = isFlame ? 0.14 : 0.32;
-  player.anim = 'shoot'; player.frame = 0; player.frameTimer = 0;
-  if (isFlame) window.soundFX.shootFlame(); else window.soundFX.shootRifle();
-
-  gameState.projectiles.push({
-    xRel: player.x, dir: player.facing,
-    speed: isFlame ? 1.1 : 2.1,
-    dmg: (isFlame ? 14 : 26) * (1 + (gameState.weaponLevel - 1) * 0.35),
-    life: isFlame ? 0.5 : 1.0
+  [0, 1, 2].forEach(i => {
+    const el = document.getElementById('slot-' + (i + 1));
+    if (!el) return;
+    el.classList.toggle('active', i === idx);
+    el.classList.toggle('locked', i >= gameState.weaponSlots.length);
   });
 }
 
+function cycleWeaponMobile() { selectWeapon((gameState.weaponIndex + 1) % gameState.weaponSlots.length); }
+
+function currentWeapon() { return gameState.weaponSlots[gameState.weaponIndex] || 'shovel'; }
+
+function fireWeapon() {
+  if (player.fireCooldown > 0) return;
+  const bonus = getClassBonus();
+  const weapon = currentWeapon();
+  const fireRateMul = 1 / (1 + (bonus.fireRate || 0));
+
+  if (weapon === 'shovel') { // ferramenta inicial: ataque corpo-a-corpo curto, sempre disponível
+    player.fireCooldown = 0.35 * fireRateMul;
+    player.anim = 'shoot'; player.frame = 0; player.frameTimer = 0;
+    window.soundFX.shootRifle();
+    const dmg = 18 * (1 + (bonus.allDmg || 0)) * (settings.mods.doubleDamage ? 2 : 1);
+    meleeHit(dmg);
+    return;
+  }
+  if (weapon === 'wrench') {
+    player.fireCooldown = 0.45;
+    window.soundFX.repairWrench();
+    if (gameState.playerHp < gameState.playerMaxHp && consumeFromInventory('coal', 0)) { /* placeholder */ }
+    gameState.playerHp = Math.min(gameState.playerMaxHp, gameState.playerHp + 10);
+    return;
+  }
+
+  const isFlame = weapon === 'flame';
+  player.fireCooldown = (isFlame ? 0.14 : 0.32) * fireRateMul;
+  player.anim = 'shoot'; player.frame = 0; player.frameTimer = 0;
+  if (isFlame) window.soundFX.shootFlame(); else window.soundFX.shootRifle();
+
+  let dmg = (isFlame ? 14 : 26) * (1 + (gameState.weaponLevel - 1) * 0.35);
+  dmg *= (1 + (bonus.allDmg || 0) + (isFlame ? (bonus.flameDmg || 0) : (bonus.rifleDmg || 0)));
+  if (settings.mods.doubleDamage) dmg *= 2;
+
+  gameState.projectiles.push({ xRel: player.x, depth: player.depth, dir: player.facing, speed: isFlame ? 1.1 : 2.1, dmg, life: isFlame ? 0.5 : 1.0 });
+}
+
+function meleeHit(dmg) {
+  const reach = 0.06;
+  if (gameState.bossActive && gameState.boss && Math.abs(player.x + player.facing * reach - gameState.boss.xRel) < reach * 1.4) {
+    damageBoss(dmg);
+  }
+  for (let j = gameState.enemies.length - 1; j >= 0; j--) {
+    const en = gameState.enemies[j];
+    if (Math.abs(player.x + player.facing * reach - en.xRel) < reach * 1.4 && en.depth === player.depth) {
+      killOrDamageEnemy(j, dmg);
+    }
+  }
+}
+
+function killOrDamageEnemy(idx, dmg) {
+  const en = gameState.enemies[idx];
+  en.hp -= dmg;
+  if (en.hp <= 0) {
+    const bonus = getClassBonus();
+    gameState.enemies.splice(idx, 1);
+    gameState.kills++;
+    const scrapGain = Math.round((1 + Math.random() * 2) * (1 + (bonus.scrapDrop || 0)) * (settings.mods.richDrops ? 1.5 : 1));
+    gameState.scrap += scrapGain;
+    // corpos de monstros também servem de combustível (ponto 7)
+    if (Math.random() < 0.6) {
+      gameState.pickups.push({ xRel: en.xRel, depth: en.depth, type: 'corpse', life: 16, bob: 0, isCorpse: true });
+    }
+  }
+}
+
 function triggerInteract() {
-  if (Math.abs(player.x - FURNACE_X) < 0.06) {
-    if (gameState.coalItems > 0) {
-      gameState.coalItems--;
+  // Alavanca de condução (no meio do comboio)
+  if (Math.abs(player.x - DRIVE_X) < 0.07 && player.depth >= 0.5) {
+    if (!gameState.driving) tryEngageDriving();
+    return;
+  }
+  // Fornalha: consome carvão ou corpos de monstros da mochila
+  if (Math.abs(player.x - FURNACE_X) < 0.07) {
+    const coalSlot = gameState.inventory.find(it => it.type === 'coal' && it.qty > 0);
+    const corpseSlot = gameState.inventory.find(it => it.type === 'corpse' && it.qty > 0);
+    if (coalSlot) {
+      consumeFromInventory('coal', 1);
       gameState.coalFuel = Math.min(100, gameState.coalFuel + 32);
       window.soundFX.stokeCoal();
+    } else if (corpseSlot) {
+      consumeFromInventory('corpse', 1);
+      gameState.coalFuel = Math.min(100, gameState.coalFuel + 18);
+      window.soundFX.stokeCoal();
+    } else {
+      flashPrompt('Sem carvão nem combustível orgânico na mochila!');
     }
     return;
   }
+  // Loja da área segura
+  if (gameState.phase === 'safezone' && Math.abs(player.x - 0.7) < 0.08) {
+    openShop();
+    return;
+  }
+  // Apanhar do chão
   for (let i = gameState.pickups.length - 1; i >= 0; i--) {
     const p = gameState.pickups[i];
-    if (Math.abs(player.x - p.xRel) < 0.07) {
-      if (p.type === 'coal') gameState.coalItems += 2; else gameState.scrapItems += 2;
-      window.soundFX.collect();
-      gameState.pickups.splice(i, 1);
+    if (Math.abs(player.x - p.xRel) < 0.07 && p.depth === player.depth) {
+      if (p.type === 'coin') { gameState.coins += 3; window.soundFX.collect(); gameState.pickups.splice(i, 1); return; }
+      if (p.type === 'scrap') { gameState.scrap += 2; window.soundFX.collect(); gameState.pickups.splice(i, 1); return; }
+      if (addToInventory(p.type, 1)) { window.soundFX.collect(); gameState.pickups.splice(i, 1); }
       return;
     }
   }
 }
 
 function upgradeTrainOrWeapon() {
-  if (gameState.scrapItems < 3) return;
-  gameState.scrapItems -= 3;
+  const bonus = getClassBonus();
+  const cost = Math.max(1, 3 - (bonus.repairDiscount || 0));
+  if (gameState.scrap < cost) return;
+  gameState.scrap -= cost;
   gameState.weaponLevel++;
-  gameState.maxTrainHp += 20;
-  gameState.trainHp = gameState.maxTrainHp;
   window.soundFX.repairWrench();
+  flashPrompt('Comboio melhorado com sucata! Nível de arma: ' + gameState.weaponLevel);
 }
+
+// ==================== LOJA DA ÁREA SEGURA (moedas, distintas de sucata) ====================
+const SHOP_PRICES = { coal: 6, weapon_rifle: 40, weapon_flame: 70, backpack: 35 };
+
+function openShop() {
+  gameState.shopOpen = true;
+  document.getElementById('shop-modal').classList.remove('hidden');
+  renderShop();
+}
+function closeShop() { gameState.shopOpen = false; document.getElementById('shop-modal').classList.add('hidden'); }
+
+function shopPrice(key) {
+  const bonus = getClassBonus();
+  return Math.max(1, Math.round(SHOP_PRICES[key] * (1 - (bonus.shopDiscount || 0))));
+}
+
+function renderShop() {
+  document.getElementById('shop-coins').textContent = gameState.coins;
+  const sellList = document.getElementById('shop-sell-list');
+  sellList.innerHTML = '';
+  gameState.inventory.forEach((it, i) => {
+    if (it.type === 'coal' || it.type === 'corpse') {
+      const div = document.createElement('div');
+      div.className = 'shop-row';
+      div.innerHTML = `<span>${it.type === 'coal' ? '🪨 Carvão' : '🧟 Combustível Orgânico'} x${it.qty}</span>
+        <button class="btn-small" onclick="sellItem(${i})">Vender 1 por 4 🪙</button>`;
+      sellList.appendChild(div);
+    }
+  });
+  document.getElementById('buy-coal-price').textContent = shopPrice('coal');
+  document.getElementById('buy-rifle-price').textContent = shopPrice('weapon_rifle');
+  document.getElementById('buy-flame-price').textContent = shopPrice('weapon_flame');
+  document.getElementById('buy-backpack-price').textContent = shopPrice('backpack');
+  document.getElementById('buy-rifle-btn').disabled = gameState.weaponSlots.includes('rifle');
+  document.getElementById('buy-flame-btn').disabled = gameState.weaponSlots.includes('flame');
+}
+
+function sellItem(idx) {
+  const it = gameState.inventory[idx];
+  if (!it || it.qty <= 0) return;
+  it.qty--;
+  if (it.qty <= 0) gameState.inventory.splice(idx, 1);
+  gameState.coins += 4;
+  window.soundFX.collect();
+  renderShop();
+}
+
+function buyCoal() {
+  const price = shopPrice('coal');
+  if (gameState.coins < price) return;
+  if (!addToInventory('coal', 2)) return;
+  gameState.coins -= price;
+  window.soundFX.collect();
+  renderShop();
+}
+
+function buyWeapon(type) {
+  const price = shopPrice(type === 'rifle' ? 'weapon_rifle' : 'weapon_flame');
+  if (gameState.coins < price || gameState.weaponSlots.includes(type)) return;
+  gameState.coins -= price;
+  gameState.weaponSlots.push(type);
+  window.soundFX.repairWrench();
+  renderShop();
+}
+
+function buyBackpack() {
+  const price = shopPrice('backpack');
+  if (gameState.coins < price) return;
+  gameState.coins -= price;
+  gameState.maxSlots++;
+  window.soundFX.collect();
+  renderShop();
+}
+
+// ==================== MODS (como no Minecraft) ====================
+// Aplicados em tempo real a partir de settings.mods durante o jogo (ver updateGame)
 
 // ==================== CICLO PRINCIPAL (LOOP) ====================
 function updateGame(dt) {
   if (!gameState.running || gameState.paused) return;
   const stage = STAGES[gameState.stageIndex];
+  const bonus = getClassBonus();
 
   player.fireCooldown = Math.max(0, player.fireCooldown - dt);
   if (player.firing) fireWeapon();
 
-  const burnRate = (activeRoom?.diff === 'brutal' ? 2.4 : 1.5) * (gameState.blizzard ? 1.3 : 1.0);
-  gameState.coalFuel = Math.max(0, gameState.coalFuel - burnRate * dt);
-  const speedFactor = gameState.coalFuel > 0 ? (0.45 + (gameState.coalFuel / 100) * 0.75) : 0.12;
-  const currentSpeed = gameState.trainSpeed * speedFactor;
+  // ---- Combustível e velocidade (só avança se estiver "a conduzir") ----
+  const burnRate = (activeRoom?.diff === 'brutal' ? 2.4 : 1.5) * (gameState.blizzard ? 1.3 : 1.0) * (1 - (bonus.fuelEff || 0));
+  if (!settings.mods.infiniteCoal && gameState.driving) {
+    gameState.coalFuel = Math.max(bonus.fuelFloor || 0, gameState.coalFuel - burnRate * dt);
+  }
+  if (gameState.coalFuel <= 0 && gameState.driving) { gameState.driving = false; gameState.phase = 'boarding'; flashPrompt('Combustível esgotado! Volta à alavanca depois de reabastecer.'); }
 
-  window.soundFX.updateTrainChug(dt, speedFactor, stage.tracks);
+  const currentSpeed = gameState.driving ? gameState.trainSpeed : 0;
+  window.soundFX.updateTrainChug(dt, gameState.driving ? 1 : 0, stage.tracks);
   bgScrollX -= currentSpeed * dt * (gameState.bossActive ? 0 : 1);
 
-  // Movimento do jogador (horizontal, convés limitado)
-  let moveDir = 0;
-  if (player.keys['KeyA'] || player.keys['ArrowLeft']) moveDir -= 1;
-  if (player.keys['KeyD'] || player.keys['ArrowRight']) moveDir += 1;
-  if (player.joyX !== 0) moveDir += player.joyX;
-  moveDir = clamp(moveDir, -1, 1);
+  // ---- Movimento do jogador: 4 direções + salto separado (Espaço) ----
+  let moveX = 0, moveY = 0;
+  if (player.keys['KeyA'] || player.keys['ArrowLeft']) moveX -= 1;
+  if (player.keys['KeyD'] || player.keys['ArrowRight']) moveX += 1;
+  if (player.keys['KeyW'] || player.keys['ArrowUp']) moveY -= 1;
+  if (player.keys['KeyS'] || player.keys['ArrowDown']) moveY += 1;
+  moveX += player.joyX; moveY += player.joyY;
+  moveX = clamp(moveX, -1, 1); moveY = clamp(moveY, -1, 1);
 
-  player.moving = Math.abs(moveDir) > 0.08;
-  if (player.moving) {
-    player.facing = moveDir > 0 ? 1 : -1;
-    player.x = clamp(player.x + moveDir * 0.26 * dt, 0.04, 0.96);
-  }
+  const speedMul = 1 + (bonus.speed || 0);
+  player.moving = Math.abs(moveX) > 0.08 || Math.abs(moveY) > 0.08;
+  if (Math.abs(moveX) > 0.08) player.facing = moveX > 0 ? 1 : -1;
+  player.x = clamp(player.x + moveX * 0.26 * speedMul * dt, 0.04, 0.96);
+  player.depth = clamp(player.depth - moveY * 0.9 * dt, 0, 1);
 
-  // Salto
-  player.vy -= 20 * dt;
+  // Salto (tecla dedicada, independente do movimento)
+  const gravity = settings.mods.lowGravity ? 9 : 20;
+  player.vy -= gravity * dt;
   player.y += player.vy * dt;
   if (player.y <= 0) { player.y = 0; player.vy = 0; player.onGround = true; }
 
-  // Animação
+  // ---- Animação ----
   const prevAnim = player.anim;
-  if (player.fireCooldown > 0.28 && player.anim === 'shoot') {
-    // mantém pose de disparo um instante
-  } else if (!player.onGround) {
-    player.anim = 'jump';
-  } else if (player.moving) {
-    player.anim = 'walk';
-  } else {
-    player.anim = 'idle';
-  }
+  if (player.fireCooldown > 0.28 && player.anim === 'shoot') { /* mantém pose */ }
+  else if (!player.onGround) player.anim = 'jump';
+  else if (player.moving) player.anim = 'walk';
+  else player.anim = 'idle';
   if (player.anim !== prevAnim) { player.frame = 0; player.frameTimer = 0; }
   const animLen = ANIM_FRAMES[player.anim];
   player.frameTimer += dt;
@@ -663,46 +993,60 @@ function updateGame(dt) {
   }
   player.frame = clamp(player.frame, 0, animLen - 1);
 
-  // Vibração do comboio (mais intensa sem carris)
+  if (bonus.regen) gameState.playerHp = Math.min(gameState.playerMaxHp, gameState.playerHp + bonus.regen * dt);
+
   canvasShake = stage.tracks ? 1 : 4;
 
-  // Interação prompt
+  // ---- Prompt de interação ----
   const promptEl = document.getElementById('interaction-prompt');
-  if (Math.abs(player.x - FURNACE_X) < 0.06) {
-    promptEl.textContent = `Prima [E] para pôr Carvão na Fornalha (${gameState.coalItems} disponíveis)`;
+  if (!gameState.driving && Math.abs(player.x - DRIVE_X) < 0.07 && player.depth >= 0.5) {
+    promptEl.textContent = 'Prima [E] para CONDUZIR o comboio (alavanca central)';
     promptEl.classList.remove('hidden');
-  } else if (gameState.pickups.some(p => Math.abs(player.x - p.xRel) < 0.07)) {
-    promptEl.textContent = 'Prima [E] para Apanhar Suprimentos';
+  } else if (Math.abs(player.x - FURNACE_X) < 0.07) {
+    promptEl.textContent = 'Prima [E] para alimentar a fornalha (carvão ou combustível de corpos)';
+    promptEl.classList.remove('hidden');
+  } else if (gameState.phase === 'safezone' && Math.abs(player.x - 0.7) < 0.08) {
+    promptEl.textContent = 'Prima [E] para abrir a LOJA da área segura';
+    promptEl.classList.remove('hidden');
+  } else if (gameState.pickups.some(p => Math.abs(player.x - p.xRel) < 0.07 && p.depth === player.depth)) {
+    promptEl.textContent = 'Prima [E] para Apanhar';
     promptEl.classList.remove('hidden');
   } else {
     promptEl.classList.add('hidden');
   }
 
-  // Progresso do setor / boss
-  if (!gameState.bossActive) {
-    gameState.stageProgress += (currentSpeed * 0.1) * dt;
-    if (gameState.stageProgress >= 100) {
-      gameState.stageProgress = 100;
+  // ---- Temporizador do setor: 2 minutos contínuos, sem parar, à velocidade máxima ----
+  if (gameState.driving && !gameState.bossActive) {
+    gameState.stageTimer = Math.max(0, gameState.stageTimer - dt);
+    if (!gameState.safezoneUsed && gameState.stageTimer <= STAGE_SECONDS - SAFEZONE_AT) {
+      gameState.safezoneUsed = true;
+      gameState.phase = 'safezone';
+      flashPrompt('Área segura à vista! Vai ao comerciante (direita) para negociar.');
+      setTimeout(() => { if (gameState.phase === 'safezone') gameState.phase = 'driving'; }, SAFEZONE_WINDOW * 1000);
+    }
+    if (gameState.stageTimer <= 0) {
+      gameState.stageTimer = 0;
       spawnStageBoss(stage);
     }
-  } else if (gameState.boss) {
+  } else if (gameState.bossActive && gameState.boss) {
     const b = gameState.boss;
     b.phase += dt * 1.6;
     b.xRel = 0.9 + Math.sin(b.phase) * 0.04;
     b.attackTimer += dt;
     if (b.attackTimer >= 2.6) {
       b.attackTimer = 0;
-      damageTrain(9 + gameState.stageIndex * 1.5);
+      damagePlayer(9 + gameState.stageIndex * 1.5);
     }
   }
 
-  if (Math.random() < dt * 0.35 && gameState.enemies.length < 4 && !gameState.bossActive) spawnEnemy();
-  if (Math.random() < dt * 0.28 && gameState.pickups.length < 4) spawnPickup();
-  if (activeRoom?.mod !== 'blizzard' && Math.random() < dt * 0.04) {
+  if (gameState.driving && Math.random() < dt * 0.35 && gameState.enemies.length < 4 && !gameState.bossActive) spawnEnemy();
+  if (gameState.driving && Math.random() < dt * 0.28 && gameState.pickups.length < 4) spawnPickup();
+  if (!settings.mods.permaBlizzard && activeRoom?.mod !== 'blizzard' && Math.random() < dt * 0.04) {
     gameState.blizzard = !gameState.blizzard;
     document.getElementById('blizzard-vignette').style.opacity = gameState.blizzard ? '1' : '0';
     const banner = document.getElementById('event-banner');
     if (gameState.blizzard) {
+      banner.textContent = '⚠ NEVASCA SEVERA A APROXIMAR-SE!';
       banner.classList.remove('hidden');
       setTimeout(() => banner.classList.add('hidden'), 3500);
     }
@@ -715,23 +1059,15 @@ function updateGame(dt) {
       en.xRel -= 0.12 * dt;
     } else {
       en.attackCd -= dt;
-      if (en.attackCd <= 0) { en.attackCd = 1.8; damageTrain(5); }
+      if (en.attackCd <= 0) {
+        en.attackCd = 1.8;
+        if (en.depth === player.depth) damagePlayer(5);
+      }
     }
   }
 
-  // Companheiros IA (multijogador)
-  gameState.teammates.forEach(mate => {
-    mate.shootTimer += dt;
-    if (mate.shootTimer >= 1.4 && (gameState.enemies.length > 0 || gameState.bossActive)) {
-      mate.shootTimer = 0;
-      if (gameState.bossActive && gameState.boss) {
-        damageBoss(14);
-      } else if (gameState.enemies[0]) {
-        gameState.enemies[0].hp -= 20;
-        if (gameState.enemies[0].hp <= 0) { gameState.enemies.shift(); gameState.kills++; }
-      }
-    }
-  });
+  // Companheiros de equipa (multijogador real via WebSocket; sem bots falsos)
+  if (gameState.mode === 'multiplayer' && Math.random() < dt * 0.5) MultiplayerClient.sendState();
 
   // Projéteis
   for (let i = gameState.projectiles.length - 1; i >= 0; i--) {
@@ -743,12 +1079,8 @@ function updateGame(dt) {
       damageBoss(pr.dmg); hit = true;
     }
     for (let j = gameState.enemies.length - 1; j >= 0; j--) {
-      if (Math.abs(pr.xRel - gameState.enemies[j].xRel) < 0.035) {
-        gameState.enemies[j].hp -= pr.dmg;
-        if (gameState.enemies[j].hp <= 0) {
-          gameState.enemies.splice(j, 1);
-          gameState.kills++; gameState.scrapItems++;
-        }
+      if (Math.abs(pr.xRel - gameState.enemies[j].xRel) < 0.035 && gameState.enemies[j].depth === pr.depth) {
+        killOrDamageEnemy(j, pr.dmg);
         hit = true; break;
       }
     }
@@ -758,13 +1090,15 @@ function updateGame(dt) {
   updateHUD();
 }
 
-function damageTrain(amount) {
-  gameState.trainHp = Math.max(0, gameState.trainHp - amount);
+function damagePlayer(amount) {
+  const bonus = getClassBonus();
+  const reduced = amount * (1 - (bonus.dmgReduction || 0));
+  gameState.playerHp = Math.max(0, gameState.playerHp - reduced);
   window.soundFX.hurt();
   const flash = document.getElementById('damage-flash');
   flash.style.opacity = '1';
   setTimeout(() => { flash.style.opacity = '0'; }, 180);
-  if (gameState.trainHp <= 0) endExpedition(false);
+  if (gameState.playerHp <= 0) endExpedition(false);
 }
 
 function damageBoss(amount) {
@@ -775,27 +1109,32 @@ function damageBoss(amount) {
     gameState.boss = null;
     gameState.bossActive = false;
     gameState.kills++;
-    gameState.scrapItems += 3;
-    gameState.coalItems += 2;
+    gameState.scrap += 4;
+    gameState.coins += 15;
     window.soundFX.trainHorn();
     if (gameState.stageIndex >= STAGES.length - 1) {
       endExpedition(true);
     } else {
       gameState.stageIndex++;
-      gameState.stageProgress = 0;
-      if (gameState.stageIndex === 9) damageTrain(15); // colisão no túnel de Europa
+      if (gameState.stageIndex === 9) damagePlayer(15); // colisão no túnel de Europa
       applyStageEnvironment(gameState.stageIndex);
     }
   }
 }
 
 function updateHUD() {
-  document.getElementById('hud-stage-progress').style.width = gameState.stageProgress + '%';
-  document.getElementById('bar-hp').style.width = gameState.playerHp + '%';
-  document.getElementById('bar-train').style.width = ((gameState.trainHp / gameState.maxTrainHp) * 100) + '%';
+  const timerEl = document.getElementById('hud-timer');
+  if (timerEl) {
+    const t = Math.ceil(gameState.stageTimer);
+    timerEl.textContent = gameState.bossActive ? 'BOSS!' : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+  }
+  const driveEl = document.getElementById('hud-drive-status');
+  if (driveEl) driveEl.textContent = gameState.driving ? '🟢 A CONDUZIR' : '🔴 PARADO (vai à alavanca)';
+  document.getElementById('bar-hp').style.width = (gameState.playerHp / gameState.playerMaxHp * 100) + '%';
   document.getElementById('bar-coal').style.width = gameState.coalFuel + '%';
-  document.getElementById('inv-coal').textContent = gameState.coalItems;
-  document.getElementById('inv-scrap').textContent = gameState.scrapItems;
+  document.getElementById('inv-scrap').textContent = gameState.scrap;
+  document.getElementById('inv-coins').textContent = gameState.coins;
+  renderInventoryHUD();
 }
 
 function togglePause() {
@@ -806,12 +1145,13 @@ function togglePause() {
 
 function endExpedition(victory) {
   gameState.running = false;
+  MultiplayerClient.disconnect();
   document.getElementById('hud').classList.add('hidden');
   document.getElementById('gameover-modal').classList.remove('hidden');
   document.getElementById('end-title').textContent = victory ? '🏆 VITÓRIA EM EUROPA!' : '💀 EXPEDIÇÃO CONGELADA';
   document.getElementById('end-desc').textContent = victory
     ? 'Derrotaste o Leviatã do Núcleo de Europa e conquistaste a rota glacial interplanetária!'
-    : 'A locomotiva foi destruída pelas criaturas ou pelo frio implacável.';
+    : 'A tripulação não resistiu ao frio e às criaturas do gelo.';
   document.getElementById('end-stage').textContent = `${gameState.stageIndex + 1} / 10`;
   document.getElementById('end-kills').textContent = gameState.kills;
 }
@@ -820,6 +1160,7 @@ function restartCurrentRun() { launchGame(gameState.mode); }
 
 function quitToMainMenu() {
   gameState.running = false;
+  MultiplayerClient.disconnect();
   document.getElementById('hud').classList.add('hidden');
   document.getElementById('pause-modal').classList.add('hidden');
   document.getElementById('gameover-modal').classList.add('hidden');
@@ -834,14 +1175,12 @@ for (let i = 0; i < 140; i++) {
 }
 
 function drawBackground(stage, w, h) {
-  // Céu em gradiente conforme o setor
   const grad = ctx.createLinearGradient(0, 0, 0, h);
   grad.addColorStop(0, stage.sky);
   grad.addColorStop(1, shadeColor(stage.sky, 25));
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
-  // Júpiter no horizonte (setor 5+)
   if (gameState.stageIndex >= 4 && !stage.tunnel) {
     ctx.save();
     ctx.globalAlpha = 0.85;
@@ -856,7 +1195,6 @@ function drawBackground(stage, w, h) {
     ctx.restore();
   }
 
-  // Aurora (setores 5-6)
   if (stage.aurora) {
     ctx.save();
     ctx.globalAlpha = 0.25 + Math.sin(performance.now() * 0.0006) * 0.08;
@@ -870,7 +1208,6 @@ function drawBackground(stage, w, h) {
     ctx.restore();
   }
 
-  // Parede/chão (textura do vagão, gerada no Pixelwright) a repetir horizontalmente
   if (bgImage.complete && bgImage.naturalWidth > 0) {
     const tileW = bgImage.width, tileH = bgImage.height;
     const destH = h * 0.62;
@@ -883,7 +1220,6 @@ function drawBackground(stage, w, h) {
       ctx.drawImage(bgImage, x, h * 0.36, destW, destH);
     }
     ctx.restore();
-    // tingir conforme o setor
     ctx.save();
     ctx.globalCompositeOperation = 'color';
     ctx.globalAlpha = 0.35;
@@ -895,7 +1231,13 @@ function drawBackground(stage, w, h) {
     ctx.fillRect(0, h * 0.7, w, h * 0.3);
   }
 
-  // Neve contínua
+  // Trilhos de metal sobre travessas (apenas nos setores 1-6, enquanto ainda há carris)
+  if (stage.tracks && railImage.complete && railImage.naturalWidth > 0) {
+    const rw = h * 0.1, rh = rw;
+    let rx = (bgScrollX % rw); if (rx > 0) rx -= rw;
+    for (let x = rx; x < w; x += rw) ctx.drawImage(railImage, x, h * 0.86, rw, rh);
+  }
+
   ctx.fillStyle = '#ffffff';
   const windMul = gameState.blizzard ? 3.2 : 1;
   snowFlakes.forEach(f => {
@@ -915,6 +1257,19 @@ function shadeColor(hex, percent) {
   return `rgb(${clamp(r - amt, 0, 255)},${clamp(g - amt, 0, 255)},${clamp(b - amt, 0, 255)})`;
 }
 
+// Desenha a locomotiva (pixel art) centrada no ecrã: "o comboio está no meio"
+function drawLocomotive(w, h, groundY) {
+  if (!locoImage.complete || locoImage.naturalWidth === 0) return;
+  const scale = Math.max(3, Math.floor(window.innerHeight / 170));
+  const dw = locoImage.width * scale, dh = locoImage.height * scale;
+  const x = w * 0.5 - dw / 2;
+  const y = groundY - dh;
+  ctx.save();
+  ctx.globalAlpha = 0.97;
+  ctx.drawImage(locoImage, x, y, dw, dh);
+  ctx.restore();
+}
+
 function drawFurnace(w, h, groundY) {
   const fx = FURNACE_X * w;
   const flicker = 0.6 + Math.sin(performance.now() * 0.012) * 0.15 + Math.random() * 0.08;
@@ -927,18 +1282,57 @@ function drawFurnace(w, h, groundY) {
   ctx.restore();
 }
 
-function drawEntity(xRel, w, groundY, color, size, label) {
-  const x = xRel * w;
-  const bob = Math.sin(performance.now() * 0.006 + xRel * 20) * 4;
+function drawDriveLever(w, h, groundY) {
+  const dx = DRIVE_X * w;
   ctx.save();
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.ellipse(x, groundY - size * 0.5 + bob, size * 0.5, size * 0.6, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#ef4444';
-  ctx.fillRect(x - size * 0.2, groundY - size * 0.75 + bob, size * 0.12, size * 0.1);
-  ctx.fillRect(x + size * 0.08, groundY - size * 0.75 + bob, size * 0.12, size * 0.1);
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(dx - 10, groundY - 46, 20, 46);
+  ctx.fillStyle = gameState.driving ? '#22c55e' : '#ef4444';
+  ctx.save();
+  ctx.translate(dx, groundY - 46);
+  ctx.rotate(gameState.driving ? -0.5 : 0.4);
+  ctx.fillRect(-4, -34, 8, 34);
   ctx.restore();
+  ctx.beginPath(); ctx.arc(dx, groundY - 80, 8, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+function drawSafezoneMerchant(w, h, groundY) {
+  if (gameState.phase !== 'safezone') return;
+  const mx = 0.7 * w;
+  ctx.save();
+  ctx.fillStyle = '#22c55e';
+  ctx.globalAlpha = 0.25 + Math.sin(performance.now() * 0.006) * 0.1;
+  ctx.beginPath(); ctx.arc(mx, groundY - 40, 46, 0, Math.PI * 2); ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#065f46';
+  ctx.fillRect(mx - 22, groundY - 70, 44, 60);
+  ctx.fillStyle = '#facc15';
+  ctx.font = '14px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('LOJA', mx, groundY - 78);
+  ctx.restore();
+}
+
+function drawEntity(en, w, groundY) {
+  const x = en.xRel * w;
+  const yOff = en.depth === 1 ? 0 : 36;
+  const bob = Math.sin(performance.now() * 0.006 + en.xRel * 20) * 4;
+  const size = 64;
+  if (enemyImage.complete && enemyImage.naturalWidth > 0) {
+    const scale = 2.2;
+    ctx.save();
+    ctx.globalAlpha = en.depth === player.depth ? 1 : 0.55;
+    ctx.drawImage(enemyImage, x - (enemyImage.width * scale) / 2, groundY - enemyImage.height * scale - yOff + bob, enemyImage.width * scale, enemyImage.height * scale);
+    ctx.restore();
+  } else {
+    ctx.save();
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.ellipse(x, groundY - size * 0.5 + bob - yOff, size * 0.5, size * 0.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
 }
 
 function drawBoss(boss, w, groundY) {
@@ -965,10 +1359,16 @@ function drawBoss(boss, w, groundY) {
 
 function drawPickup(p, w, groundY) {
   const x = p.xRel * w;
+  const yOff = p.depth === 1 ? 0 : 36;
   const bob = Math.sin(performance.now() * 0.005 + p.bob) * 5;
+  const icon = ICONS[p.type];
   ctx.save();
-  ctx.fillStyle = p.type === 'coal' ? '#f97316' : '#38bdf8';
-  ctx.fillRect(x - 9, groundY - 40 + bob, 18, 18);
+  if (icon && icon.complete && icon.naturalWidth > 0) {
+    ctx.drawImage(icon, x - 16, groundY - 56 + bob - yOff, 32, 32);
+  } else {
+    ctx.fillStyle = p.type === 'coal' ? '#f97316' : (p.type === 'coin' ? '#facc15' : '#38bdf8');
+    ctx.fillRect(x - 9, groundY - 40 + bob - yOff, 18, 18);
+  }
   ctx.restore();
 }
 
@@ -978,7 +1378,8 @@ function drawPlayer(w, groundY) {
   const scale = Math.max(3, Math.floor(window.innerHeight / 220));
   const dw = 32 * scale, dh = 32 * scale;
   const x = player.x * w;
-  const y = groundY - dh - player.y;
+  const yOff = player.depth === 1 ? 0 : 42;
+  const y = groundY - dh - player.y - yOff;
   ctx.save();
   ctx.translate(x, y);
   if (player.facing < 0) { ctx.scale(-1, 1); ctx.drawImage(frame, -dw / 2, 0, dw, dh); }
@@ -986,12 +1387,13 @@ function drawPlayer(w, groundY) {
   ctx.restore();
 }
 
-function drawTeammates(w, groundY) {
-  gameState.teammates.forEach((mate, i) => {
-    const frame = getTintedFrame('idle', Math.floor(performance.now() / 400 + i) % ANIM_FRAMES.idle);
+function drawRemotePlayers(w, groundY) {
+  Object.values(MultiplayerClient.remotePlayers).forEach(p => {
+    const frame = getTintedFrame('idle', 0);
     const scale = Math.max(3, Math.floor(window.innerHeight / 240));
     const dw = 32 * scale, dh = 32 * scale;
-    ctx.drawImage(frame, mate.xRel * w - dw / 2, groundY - dh, dw, dh);
+    const yOff = (p.depth === 1 || p.depth === undefined) ? 0 : 42;
+    ctx.drawImage(frame, (p.x || 0.3) * w - dw / 2, groundY - dh - yOff, dw, dh);
   });
 }
 
@@ -1007,18 +1409,21 @@ function render() {
   }
 
   drawBackground(stage, w, h);
+  drawLocomotive(w, h, groundY);
   drawFurnace(w, h, groundY);
+  drawDriveLever(w, h, groundY);
+  drawSafezoneMerchant(w, h, groundY);
   gameState.pickups.forEach(p => drawPickup(p, w, groundY));
-  drawTeammates(w, groundY);
-  gameState.enemies.forEach(en => drawEntity(en.xRel, w, groundY, '#1e293b', 70));
+  drawRemotePlayers(w, groundY);
+  gameState.enemies.forEach(en => drawEntity(en, w, groundY));
   if (gameState.boss) drawBoss(gameState.boss, w, groundY);
   drawPlayer(w, groundY);
 
-  // Projéteis
   gameState.projectiles.forEach(pr => {
     ctx.fillStyle = pr.speed > 1.5 ? '#38bdf8' : '#f97316';
+    const yOff = pr.depth === 1 ? 0 : 36;
     ctx.beginPath();
-    ctx.arc(pr.xRel * w, groundY - 60, pr.speed > 1.5 ? 4 : 7, 0, Math.PI * 2);
+    ctx.arc(pr.xRel * w, groundY - 60 - yOff, pr.speed > 1.5 ? 4 : 7, 0, Math.PI * 2);
     ctx.fill();
   });
 
@@ -1057,7 +1462,7 @@ window.addEventListener('mousedown', e => {
 });
 window.addEventListener('mouseup', () => { player.firing = false; });
 
-// Controlos Táteis (Joystick e ações)
+// Controlos Táteis (Joystick e ações) — agora com eixo vertical (cima/baixo)
 const joyZone = document.getElementById('joystick-zone');
 const joyKnob = document.getElementById('joystick-knob');
 if (joyZone) {
@@ -1066,10 +1471,11 @@ if (joyZone) {
     const touch = e.touches[0];
     const rect = joyZone.getBoundingClientRect();
     const dx = clamp((touch.clientX - (rect.left + 55)) / 40, -1, 1);
-    player.joyX = dx;
-    joyKnob.style.transform = `translate(${dx * 28}px, 0px)`;
+    const dy = clamp((touch.clientY - (rect.top + 55)) / 40, -1, 1);
+    player.joyX = dx; player.joyY = dy;
+    joyKnob.style.transform = `translate(${dx * 28}px, ${dy * 28}px)`;
   }, { passive: false });
-  joyZone.addEventListener('touchend', () => { player.joyX = 0; joyKnob.style.transform = 'translate(0px, 0px)'; });
+  joyZone.addEventListener('touchend', () => { player.joyX = 0; player.joyY = 0; joyKnob.style.transform = 'translate(0px, 0px)'; });
 }
 
 const lookZone = document.getElementById('look-zone');
