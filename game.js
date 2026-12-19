@@ -14,9 +14,13 @@ const STAGES = [
   { id: 10, name: "SETOR 10: TÚNEL ABISSAL DE EUROPA", tracks: false, boss: "LEVIATÃ DO NÚCLEO DE EUROPA", sky: "#020617", ground: "#123049", tunnel: true }
 ];
 
-const STAGE_SECONDS = 120; // cada setor dura exatamente 2 minutos de condução contínua
-const SAFEZONE_AT = 60;    // área segura/loja ao meio da fase (120 -> 60 restantes)
-const SAFEZONE_WINDOW = 20; // segundos de janela em que a loja está acessível
+// Distância, não tempo: cada fase tem 2,33 km; com o depósito cheio e sem melhorias dá para
+// percorrer 70 km no total (gasto de combustível calibrado por km percorrido, não por segundo).
+const STAGE_KM = 2.33;
+const SAFEZONE_KM = STAGE_KM / 2;       // área segura/loja a meio da fase
+const MAX_RANGE_KM = 70;                // alcance com o depósito cheio, sem melhorias
+const FUEL_PER_KM = 100 / MAX_RANGE_KM; // % de combustível gasto por km, ao acelerador base
+const BASE_SPEED_KMH = 55;              // velocidade de cruzeiro ao acelerador a 100%
 
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 function lerp(a, b, t) { return a + (b - a) * t; }
@@ -275,11 +279,10 @@ function freshGameState() {
     running: false, paused: false, mode: 'solo',
     stageIndex: 0,
     phase: 'boarding',      // boarding -> driving -> (safezone) -> boss
-    stageTimer: STAGE_SECONDS,
+    stageDistanceKm: 0, totalDistanceKm: 0,
     safezoneUsed: false, shopOpen: false,
     driving: false, cabOpen: false,
-    throttle: 70, speedCap: 100, brake: false,
-    trainSpeed: 90,
+    throttle: 70, speedCap: 100, brake: false, speedMultiplier: 1,
     coalFuel: 75, playerHp: 100, playerMaxHp: 100,
     scrap: 3, coins: 0,
     inventory: [{ type: 'coal', qty: 4 }],
@@ -649,7 +652,7 @@ function launchGame(mode) {
   gameState = freshGameState();
   gameState.mode = mode;
   gameState.running = true;
-  gameState.trainSpeed = settings.gameMode === 'turbo' ? 125 : 90;
+  gameState.speedMultiplier = settings.gameMode === 'turbo' ? 1.35 : 1;
   gameState.coalFuel = activeRoom?.mod === 'rich_coal' || settings.mods.infiniteCoal ? 100 : 75;
   gameState.playerMaxHp = 100 + (bonus.maxHp || 0);
   gameState.playerHp = gameState.playerMaxHp;
@@ -692,7 +695,7 @@ function applyStageEnvironment(index) {
   gameState.boss = null;
   gameState.phase = 'boarding';
   gameState.driving = false;
-  gameState.stageTimer = STAGE_SECONDS;
+  gameState.stageDistanceKm = 0;
   gameState.safezoneUsed = false;
   gameState.shopOpen = false;
 }
@@ -1036,11 +1039,18 @@ function updateGame(dt) {
   player.fireCooldown = Math.max(0, player.fireCooldown - dt);
   if (player.firing) fireWeapon();
 
-  // ---- Combustível e velocidade (cabine: acelerador x moderador x travão) ----
-  const speedFrac = gameState.driving ? currentSpeedFraction() : 0;
-  const burnRate = (activeRoom?.diff === 'brutal' ? 2.4 : 1.5) * (gameState.blizzard ? 1.3 : 1.0) * (1 - (bonus.fuelEff || 0)) * (0.4 + speedFrac);
-  if (!settings.mods.infiniteCoal && gameState.driving) {
-    gameState.coalFuel = Math.max(bonus.fuelFloor || 0, gameState.coalFuel - burnRate * dt);
+  // ---- Combustível e velocidade por DISTÂNCIA (não por tempo): acelerador x moderador x travão ----
+  const speedFrac = gameState.driving && !gameState.bossActive ? currentSpeedFraction() : 0;
+  const currentSpeedKmh = BASE_SPEED_KMH * (gameState.speedMultiplier || 1) * speedFrac;
+  const dKm = (currentSpeedKmh * dt) / 3600;
+
+  if (dKm > 0) {
+    const burnMul = (activeRoom?.diff === 'brutal' ? 1.6 : 1.0) * (gameState.blizzard ? 1.25 : 1.0) * (1 - (bonus.fuelEff || 0));
+    if (!settings.mods.infiniteCoal) {
+      gameState.coalFuel = Math.max(bonus.fuelFloor || 0, gameState.coalFuel - dKm * FUEL_PER_KM * burnMul);
+    }
+    gameState.stageDistanceKm += dKm;
+    gameState.totalDistanceKm += dKm;
   }
   if (gameState.coalFuel <= 0 && gameState.driving) {
     gameState.driving = false; gameState.cabOpen = false; gameState.phase = 'boarding';
@@ -1048,12 +1058,11 @@ function updateGame(dt) {
     flashPrompt('Combustível esgotado! Volta à alavanca depois de reabastecer.');
   }
 
-  const currentSpeed = gameState.driving ? gameState.trainSpeed * speedFrac : 0;
   window.soundFX.updateTrainChug(dt, gameState.driving ? speedFrac : 0, stage.tracks);
-  bgScrollX -= currentSpeed * dt * (gameState.bossActive ? 0 : 1);
+  bgScrollX -= currentSpeedKmh * dt * 0.6;
   if (gameState.cabOpen) {
     const readout = document.getElementById('cab-speed-readout');
-    if (readout) readout.textContent = Math.round(currentSpeed);
+    if (readout) readout.textContent = Math.round(currentSpeedKmh);
   }
 
   // ---- Movimento do jogador: 4 direções + salto separado (Espaço) ----
@@ -1116,17 +1125,18 @@ function updateGame(dt) {
     promptEl.classList.add('hidden');
   }
 
-  // ---- Temporizador do setor: 2 minutos contínuos, sem parar, à velocidade máxima ----
+  // ---- Progresso do setor por DISTÂNCIA: 2,33 km por fase, sem tempo nenhum envolvido ----
   if (gameState.driving && !gameState.bossActive) {
-    gameState.stageTimer = Math.max(0, gameState.stageTimer - dt);
-    if (!gameState.safezoneUsed && gameState.stageTimer <= STAGE_SECONDS - SAFEZONE_AT) {
+    if (!gameState.safezoneUsed && gameState.stageDistanceKm >= SAFEZONE_KM) {
       gameState.safezoneUsed = true;
       gameState.phase = 'safezone';
       flashPrompt('Área segura à vista! Vai ao comerciante (direita) para negociar.');
-      setTimeout(() => { if (gameState.phase === 'safezone') gameState.phase = 'driving'; }, SAFEZONE_WINDOW * 1000);
     }
-    if (gameState.stageTimer <= 0) {
-      gameState.stageTimer = 0;
+    if (gameState.phase === 'safezone' && gameState.stageDistanceKm >= SAFEZONE_KM + 0.3) {
+      gameState.phase = 'driving'; // passou a área segura, continua a marcha
+    }
+    if (gameState.stageDistanceKm >= STAGE_KM) {
+      gameState.stageDistanceKm = STAGE_KM;
       spawnStageBoss(stage);
     }
   } else if (gameState.bossActive && gameState.boss) {
@@ -1224,10 +1234,9 @@ function damageBoss(amount) {
 }
 
 function updateHUD() {
-  const timerEl = document.getElementById('hud-timer');
-  if (timerEl) {
-    const t = Math.ceil(gameState.stageTimer);
-    timerEl.textContent = gameState.bossActive ? 'BOSS!' : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+  const distEl = document.getElementById('hud-distance');
+  if (distEl) {
+    distEl.textContent = gameState.bossActive ? 'BOSS!' : `${gameState.stageDistanceKm.toFixed(2)} / ${STAGE_KM} km`;
   }
   const driveEl = document.getElementById('hud-drive-status');
   if (driveEl) driveEl.textContent = gameState.driving ? '🟢 A CONDUZIR' : '🔴 PARADO (vai à alavanca)';
@@ -1276,27 +1285,18 @@ for (let i = 0; i < 140; i++) {
   snowFlakes.push({ x: Math.random(), y: Math.random(), speed: 0.1 + Math.random() * 0.2, size: 1 + Math.random() * 2 });
 }
 
-// ==================== CÂMARA DIAGONAL (meio-caminho entre a parede e o teto) ====================
-// A câmara segue sempre o JOGADOR (não o comboio): o jogador fica ancorado horizontalmente no
-// centro, e tudo o resto (comboio, plataforma, inimigos, loja) desloca-se à volta dele.
-// "depth" 0..1: 0 = junto à parede/teto (longe, ao fundo), 1 = junto à borda da plataforma (perto).
-const HORIZON_FRAC = 0.40; // onde a parede encontra o teto/chão, ao fundo
-const NEAR_FRAC = 0.82;    // borda da plataforma, perto da câmara
-const VANISH_X_FRAC = 0.60; // ponto de fuga: o "canto" entre a parede e o teto
-const TRAIN_DEPTH = 0.9;   // profundidade fixa da locomotiva/plataforma/trilhos
+// ==================== CÂMARA PLANA, LATERAL (parede em cima, chão em baixo) ====================
+// Vista simples, sem perspetiva/diagonal: a câmara segue o JOGADOR, que fica ancorado
+// horizontalmente no centro do ecrã; tudo o resto (comboio, plataforma, inimigos, loja)
+// desloca-se à volta dele. "depth" 0..1: 0 = mais afastado da câmara (contra a parede), 1 = na
+// borda da plataforma (mais perto). A diferença de profundidade só eleva ligeiramente no ecrã,
+// sem inclinar nem encolher nada.
+const WALL_FLOOR_SPLIT = 0.36; // onde a parede acaba e o chão começa
+const GROUND_FRAC = 0.82;      // linha do chão onde o jogador/comboio/trilhos assentam
+const TRAIN_DEPTH = 1;         // a locomotiva/plataforma estão na borda da plataforma, perto da câmara
 
-function projectY(depth, h) { return lerp(h * HORIZON_FRAC, h * NEAR_FRAC, depth); }
-function projectScale(depth) { return lerp(0.6, 1, depth); }
 function screenX(relX, w) { return w * 0.5 + (relX - player.x) * w * 0.95; }
-function screenXDiag(relX, depth, w) {
-  const vanishX = w * VANISH_X_FRAC;
-  return lerp(screenX(relX, w), vanishX, (1 - depth) * 0.35);
-}
-function edgeX(y, side, farY, nearY, w) {
-  const vanishX = w * VANISH_X_FRAC, farHalf = w * 0.16;
-  const t = clamp((y - farY) / (nearY - farY), 0, 1);
-  return lerp(vanishX + side * farHalf, side < 0 ? 0 : w, t);
-}
+function depthYOffset(depth, h) { return (1 - depth) * h * 0.05; }
 
 function drawBackground(stage, w, h) {
   const grad = ctx.createLinearGradient(0, 0, 0, h);
@@ -1332,48 +1332,37 @@ function drawBackground(stage, w, h) {
     ctx.restore();
   }
 
-  const farY = h * HORIZON_FRAC, nearY = h * NEAR_FRAC;
-  const vanishX = w * VANISH_X_FRAC, farHalf = w * 0.16;
+  const splitY = h * WALL_FLOOR_SPLIT;
+  const floorH = h - splitY;
 
-  // Chão/plataforma em trapézio: visão diagonal (meio-caminho entre a parede e o teto)
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(0, nearY);
-  ctx.lineTo(w, nearY);
-  ctx.lineTo(vanishX + farHalf, farY);
-  ctx.lineTo(vanishX - farHalf, farY);
-  ctx.closePath();
-  ctx.clip();
-
-  ctx.fillStyle = stage.ground;
-  ctx.fillRect(0, farY, w, nearY - farY);
-
+  // Parede (acima) e chão (abaixo), ambos planos e horizontais, com a cena a deslizar por baixo
   if (bgImage.complete && bgImage.naturalWidth > 0) {
     const tileW = bgImage.width, tileH = bgImage.height;
-    const destH = nearY - farY;
-    const destW = destH * (tileW / tileH) * 1.6;
+    const destW = floorH * (tileW / tileH);
     let startX = (bgScrollX % destW);
     if (startX > 0) startX -= destW;
     ctx.save();
-    ctx.globalAlpha = stage.tunnel ? 0.5 : 0.85;
-    for (let x = startX; x < w; x += destW) ctx.drawImage(bgImage, x, farY, destW, destH);
+    ctx.globalAlpha = stage.tunnel ? 0.55 : 0.9;
+    for (let x = startX; x < w; x += destW) ctx.drawImage(bgImage, x, splitY, destW, floorH);
     ctx.restore();
     ctx.save();
     ctx.globalCompositeOperation = 'color';
-    ctx.globalAlpha = 0.3;
+    ctx.globalAlpha = 0.35;
     ctx.fillStyle = stage.ground;
-    ctx.fillRect(0, farY, w, destH);
+    ctx.fillRect(0, splitY, w, floorH);
     ctx.restore();
+  } else {
+    ctx.fillStyle = stage.ground;
+    ctx.fillRect(0, splitY, w, floorH);
   }
 
-  // Trilhos de metal sobre travessas, só na faixa perto da câmara (enquanto há carris)
+  // Trilhos de metal sobre travessas, mesmo por baixo dos pés do jogador/comboio
   if (stage.tracks && railImage.complete && railImage.naturalWidth > 0) {
-    const bandNearY = nearY, bandFarY = lerp(farY, nearY, 0.62);
-    const destH = bandNearY - bandFarY;
-    let rx = (bgScrollX % destH); if (rx > 0) rx -= destH;
-    for (let x = rx; x < w; x += destH) ctx.drawImage(railImage, x, bandFarY, destH, destH);
+    const rw = h * 0.09;
+    const railY = h * GROUND_FRAC;
+    let rx = (bgScrollX % rw); if (rx > 0) rx -= rw;
+    for (let x = rx; x < w; x += rw) ctx.drawImage(railImage, x, railY, rw, rw);
   }
-  ctx.restore();
 
   ctx.fillStyle = '#ffffff';
   const windMul = gameState.blizzard ? 3.2 : 1;
@@ -1394,42 +1383,60 @@ function shadeColor(hex, percent) {
   return `rgb(${clamp(r - amt, 0, 255)},${clamp(g - amt, 0, 255)},${clamp(b - amt, 0, 255)})`;
 }
 
-// Plataforma com rodas (vagão plano) que liga a locomotiva ao resto da composição: é onde o
-// jogador, a fornalha e a alavanca realmente estão "montados". Desenhada na diagonal do trapézio.
+// Plataforma com rodas (vagão plano) que liga a locomotiva ao resto da composição: um
+// paralelogramo inclinado (como uma prancha torta), com uma roda em cada um dos 4 cantos.
+// É onde o jogador, a fornalha e a alavanca realmente estão "montados".
 function drawFlatbedPlatform(w, h) {
-  const y = projectY(TRAIN_DEPTH, h);
-  const scale = projectScale(TRAIN_DEPTH);
-  const leftX = screenXDiag(0.0, TRAIN_DEPTH, w);
-  const rightX = screenXDiag(1.0, TRAIN_DEPTH, w);
-  const deckH = 14 * scale;
+  const groundY = h * GROUND_FRAC;
+  const leftX = screenX(0.0, w);
+  const rightX = screenX(1.0, w);
+  const skew = 22;   // inclinação do paralelogramo (topo deslocado para a direita)
+  const deckH = 22;  // altura da prancha
+
+  // 4 cantos do paralelogramo: baixo-esquerda, baixo-direita, cima-direita, cima-esquerda
+  const corners = {
+    bl: [leftX, groundY],
+    br: [rightX, groundY],
+    tr: [rightX + skew, groundY - deckH],
+    tl: [leftX + skew, groundY - deckH]
+  };
+
   ctx.save();
   ctx.fillStyle = '#263241';
   ctx.beginPath();
-  ctx.moveTo(leftX - 20 * scale, y + deckH);
-  ctx.lineTo(rightX + 20 * scale, y + deckH);
-  ctx.lineTo(rightX + 14 * scale, y);
-  ctx.lineTo(leftX - 14 * scale, y);
+  ctx.moveTo(...corners.bl);
+  ctx.lineTo(...corners.br);
+  ctx.lineTo(...corners.tr);
+  ctx.lineTo(...corners.tl);
   ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = '#334155';
-  for (let t = 0; t <= 1; t += 0.14) {
-    const wx = lerp(leftX, rightX, t);
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Uma roda em cada canto da prancha
+  ctx.fillStyle = '#1e293b';
+  Object.values(corners).forEach(([wx, wy]) => {
     ctx.beginPath();
-    ctx.ellipse(wx, y + deckH + 4 * scale, 9 * scale, 7 * scale, 0, 0, Math.PI * 2);
+    ctx.ellipse(wx, wy + 7, 12, 9, 0, 0, Math.PI * 2);
     ctx.fill();
-  }
+    ctx.fillStyle = '#475569';
+    ctx.beginPath();
+    ctx.arc(wx, wy + 7, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#1e293b';
+  });
   ctx.restore();
 }
 
-// Desenha a locomotiva (pixel art), montada na plataforma com rodas, virada para a direita
-// (sentido da marcha) e sempre presa à mesma profundidade dos trilhos.
+// Desenha a locomotiva (pixel art), montada na plataforma, virada para a direita (sentido da
+// marcha), sempre presa à mesma linha dos trilhos.
 function drawLocomotive(w, h) {
   if (!locoImage.complete || locoImage.naturalWidth === 0) return;
-  const depth = TRAIN_DEPTH;
-  const scale = projectScale(depth) * Math.max(3, Math.floor(window.innerHeight / 170));
+  const scale = Math.max(3, Math.floor(window.innerHeight / 170));
   const dw = locoImage.width * scale, dh = locoImage.height * scale;
-  const x = screenXDiag(0.5, depth, w);
-  const y = projectY(depth, h);
+  const x = screenX(0.5, w);
+  const y = h * GROUND_FRAC;
   ctx.save();
   ctx.globalAlpha = 0.97;
   ctx.translate(x, y - dh);
@@ -1439,71 +1446,64 @@ function drawLocomotive(w, h) {
 }
 
 function drawFurnace(w, h) {
-  const depth = TRAIN_DEPTH;
-  const scale = projectScale(depth);
-  const fx = screenXDiag(FURNACE_X, depth, w);
-  const y = projectY(depth, h);
+  const fx = screenX(FURNACE_X, w);
+  const y = h * GROUND_FRAC;
   const flicker = 0.6 + Math.sin(performance.now() * 0.012) * 0.15 + Math.random() * 0.08;
   ctx.save();
   ctx.fillStyle = '#1f2937';
-  ctx.fillRect(fx - 26 * scale, y - 70 * scale, 52 * scale, 70 * scale);
+  ctx.fillRect(fx - 26, y - 70, 52, 70);
   ctx.globalAlpha = gameState.coalFuel > 0 ? flicker : 0.15;
   ctx.fillStyle = '#f97316';
-  ctx.fillRect(fx - 16 * scale, y - 52 * scale, 32 * scale, 22 * scale);
+  ctx.fillRect(fx - 16, y - 52, 32, 22);
   ctx.restore();
 }
 
 function drawDriveLever(w, h) {
-  const depth = TRAIN_DEPTH;
-  const scale = projectScale(depth);
-  const dx = screenXDiag(DRIVE_X, depth, w);
-  const y = projectY(depth, h);
+  const dx = screenX(DRIVE_X, w);
+  const y = h * GROUND_FRAC;
   ctx.save();
   ctx.fillStyle = '#334155';
-  ctx.fillRect(dx - 10 * scale, y - 46 * scale, 20 * scale, 46 * scale);
+  ctx.fillRect(dx - 10, y - 46, 20, 46);
   ctx.fillStyle = gameState.driving ? '#22c55e' : '#ef4444';
   ctx.save();
-  ctx.translate(dx, y - 46 * scale);
+  ctx.translate(dx, y - 46);
   ctx.rotate(gameState.driving ? -0.5 : 0.4);
-  ctx.fillRect(-4 * scale, -34 * scale, 8 * scale, 34 * scale);
+  ctx.fillRect(-4, -34, 8, 34);
   ctx.restore();
-  ctx.beginPath(); ctx.arc(dx, y - 80 * scale, 8 * scale, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(dx, y - 80, 8, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
 }
 
 function drawSafezoneMerchant(w, h) {
   if (gameState.phase !== 'safezone') return;
-  const depth = TRAIN_DEPTH;
-  const scale = projectScale(depth);
-  const mx = screenXDiag(0.7, depth, w);
-  const y = projectY(depth, h);
+  const mx = screenX(0.7, w);
+  const y = h * GROUND_FRAC;
   ctx.save();
   ctx.fillStyle = '#22c55e';
   ctx.globalAlpha = 0.25 + Math.sin(performance.now() * 0.006) * 0.1;
-  ctx.beginPath(); ctx.arc(mx, y - 40 * scale, 46 * scale, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(mx, y - 40, 46, 0, Math.PI * 2); ctx.fill();
   ctx.globalAlpha = 1;
   ctx.fillStyle = '#065f46';
-  ctx.fillRect(mx - 22 * scale, y - 70 * scale, 44 * scale, 60 * scale);
+  ctx.fillRect(mx - 22, y - 70, 44, 60);
   ctx.fillStyle = '#facc15';
-  ctx.font = `${14 * scale}px monospace`;
+  ctx.font = '14px monospace';
   ctx.textAlign = 'center';
-  ctx.fillText('LOJA', mx, y - 78 * scale);
+  ctx.fillText('LOJA', mx, y - 78);
   ctx.restore();
 }
 
 function drawEntity(en, w, h) {
-  const depth = en.depth;
-  const scale = projectScale(depth) * 2.2;
-  const x = screenXDiag(en.xRel, depth, w);
-  const y = projectY(depth, h);
-  const bob = Math.sin(performance.now() * 0.006 + en.xRel * 20) * 4 * projectScale(depth);
+  const x = screenX(en.xRel, w);
+  const y = h * GROUND_FRAC - depthYOffset(en.depth, h);
+  const bob = Math.sin(performance.now() * 0.006 + en.xRel * 20) * 4;
+  const scale = 2.2;
   if (enemyImage.complete && enemyImage.naturalWidth > 0) {
     ctx.save();
-    ctx.globalAlpha = Math.abs(depth - player.depth) < 0.3 ? 1 : 0.55;
+    ctx.globalAlpha = Math.abs(en.depth - player.depth) < 0.3 ? 1 : 0.55;
     ctx.drawImage(enemyImage, x - (enemyImage.width * scale) / 2, y - enemyImage.height * scale + bob, enemyImage.width * scale, enemyImage.height * scale);
     ctx.restore();
   } else {
-    const size = 64 * projectScale(depth);
+    const size = 64;
     ctx.save();
     ctx.fillStyle = '#1e293b';
     ctx.beginPath();
@@ -1514,10 +1514,9 @@ function drawEntity(en, w, h) {
 }
 
 function drawBoss(boss, w, h) {
-  const depth = 0.75;
-  const x = screenXDiag(boss.xRel, depth, w);
-  const y = projectY(depth, h);
-  const s = boss.scale * 90 * projectScale(depth);
+  const x = screenX(boss.xRel, w);
+  const y = h * GROUND_FRAC;
+  const s = boss.scale * 90;
   const stageColors = ['#93c5fd', '#38bdf8', '#64748b', '#0f766e', '#34d399', '#991b1b', '#334155', '#0ea5e9', '#bae6fd', '#075985'];
   const color = stageColors[(boss.id - 1) % stageColors.length];
   ctx.save();
@@ -1538,18 +1537,16 @@ function drawBoss(boss, w, h) {
 }
 
 function drawPickup(p, w, h) {
-  const depth = p.depth;
-  const scale = projectScale(depth);
-  const x = screenXDiag(p.xRel, depth, w);
-  const y = projectY(depth, h);
-  const bob = Math.sin(performance.now() * 0.005 + p.bob) * 5 * scale;
+  const x = screenX(p.xRel, w);
+  const y = h * GROUND_FRAC - depthYOffset(p.depth, h);
+  const bob = Math.sin(performance.now() * 0.005 + p.bob) * 5;
   const icon = ICONS[p.type];
   ctx.save();
   if (icon && icon.complete && icon.naturalWidth > 0) {
-    ctx.drawImage(icon, x - 16 * scale, y - 56 * scale + bob, 32 * scale, 32 * scale);
+    ctx.drawImage(icon, x - 16, y - 56 + bob, 32, 32);
   } else {
     ctx.fillStyle = p.type === 'coal' ? '#f97316' : (p.type === 'coin' ? '#facc15' : '#38bdf8');
-    ctx.fillRect(x - 9 * scale, y - 40 * scale + bob, 18 * scale, 18 * scale);
+    ctx.fillRect(x - 9, y - 40 + bob, 18, 18);
   }
   ctx.restore();
 }
@@ -1557,11 +1554,10 @@ function drawPickup(p, w, h) {
 function drawPlayer(w, h) {
   const anim = player.anim;
   const frame = getTintedFrame(anim, player.frame);
-  const depth = player.depth;
-  const scale = projectScale(depth) * Math.max(3, Math.floor(window.innerHeight / 220));
+  const scale = Math.max(3, Math.floor(window.innerHeight / 220));
   const dw = 32 * scale, dh = 32 * scale;
-  const x = screenXDiag(player.x, depth, w);
-  const y = projectY(depth, h) - dh - player.y * projectScale(depth);
+  const x = screenX(player.x, w);
+  const y = h * GROUND_FRAC - depthYOffset(player.depth, h) - dh - player.y;
   ctx.save();
   ctx.translate(x, y);
   if (player.facing < 0) { ctx.scale(-1, 1); ctx.drawImage(frame, -dw / 2, 0, dw, dh); }
@@ -1572,11 +1568,11 @@ function drawPlayer(w, h) {
 function drawRemotePlayers(w, h) {
   Object.values(MultiplayerClient.remotePlayers).forEach(p => {
     const frame = getTintedFrame('idle', 0);
-    const depth = p.depth === undefined ? 1 : p.depth;
-    const scale = projectScale(depth) * Math.max(3, Math.floor(window.innerHeight / 240));
+    const scale = Math.max(3, Math.floor(window.innerHeight / 240));
     const dw = 32 * scale, dh = 32 * scale;
-    const x = screenXDiag(p.x || 0.3, depth, w);
-    const y = projectY(depth, h);
+    const depth = p.depth === undefined ? 1 : p.depth;
+    const x = screenX(p.x || 0.3, w);
+    const y = h * GROUND_FRAC - depthYOffset(depth, h);
     ctx.drawImage(frame, x - dw / 2, y - dh, dw, dh);
   });
 }
@@ -1604,12 +1600,11 @@ function render() {
   drawPlayer(w, h);
 
   gameState.projectiles.forEach(pr => {
-    const scale = projectScale(pr.depth);
     ctx.fillStyle = pr.speed > 1.5 ? '#38bdf8' : '#f97316';
-    const x = screenXDiag(pr.xRel, pr.depth, w);
-    const y = projectY(pr.depth, h) - 60 * scale;
+    const x = screenX(pr.xRel, w);
+    const y = h * GROUND_FRAC - depthYOffset(pr.depth, h) - 60;
     ctx.beginPath();
-    ctx.arc(x, y, (pr.speed > 1.5 ? 4 : 7) * scale, 0, Math.PI * 2);
+    ctx.arc(x, y, pr.speed > 1.5 ? 4 : 7, 0, Math.PI * 2);
     ctx.fill();
   });
 
