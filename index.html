@@ -266,7 +266,10 @@
         <li><strong>❄ Setores 1 a 6:</strong> Rota sobre carris congelados na Antártida. Cada setor termina com um Boss!</li>
         <li><strong>🧊 Setores 7 a 9:</strong> Acabam-se os carris! A locomotiva desliza sobre o gelo irregular em direção à lua Europa.</li>
         <li><strong>🕳 Setor 10 (Final):</strong> Após o impacto no túnel colossal de Europa, enfrenta o Leviatã Abissal!</li>
-        <li><strong>🎮 Controlos PC:</strong> WASD/Setas mover em 4 direções • Espaço salta • Clique Esq. usar arma • 1-3 trocar arma • E interagir/conduzir • ESC pausa.</li>
+        <li><strong>🚂 Colisão:</strong> A locomotiva é sólida, não se atravessa — contorna-a. Monstros que cheguem à frente dela em marcha são atropelados!</li>
+        <li><strong>🚪 Sair do Comboio:</strong> Vai à ponta de trás do vagão e prima F para saltar. O comboio continua em marcha sem ti — se te afastares mais de 1 km a pé, és teletransportado de volta.</li>
+        <li><strong>🏚 Casas para Saquear:</strong> Fora do comboio há casas espalhadas pelo gelo — clica nelas ou prima E para entrar e saquear moedas, sucata e carvão.</li>
+        <li><strong>🎮 Controlos PC:</strong> WASD/Setas mover em 4 direções • Espaço salta • Clique Esq. usar arma • 1-3 trocar arma • E interagir/conduzir/saquear • F saltar/subir ao comboio • ESC pausa.</li>
       </ul>
       <button class="btn-primary full-width" onclick="closeAllModals()">ENTENDIDO!</button>
     </div>
@@ -295,6 +298,7 @@
       <div class="timer-badge glass-panel">
         <span id="hud-distance">0.00 / 2.33 km</span>
         <span id="hud-drive-status">🔴 PARADO (vai à alavanca)</span>
+        <span id="hud-offtrain" class="hidden">🚶 FORA DO COMBOIO • 0.00 / 1.00 km</span>
       </div>
 
       <button class="btn-pause" onclick="togglePause()">❚❚</button>
@@ -338,6 +342,7 @@
         <button class="mob-btn" onclick="triggerInteract()">✋ USAR</button>
         <button class="mob-btn" onclick="mobileJump()">⬆ SALTAR</button>
         <button class="mob-btn" onclick="cycleWeaponMobile()">🔄 ARMA</button>
+        <button class="mob-btn" onclick="toggleTrainExit()">🚪 COMBOIO</button>
       </div>
     </div>
   </div>

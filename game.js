@@ -269,8 +269,14 @@ let previewCanvas, previewCtx, editorCanvas, editorCtx;
 let lastTime = 0;
 let bgScrollX = 0;
 
-const DRIVE_X = 0.5;     // posição relativa da alavanca de condução (centro do comboio, "no meio")
-const FURNACE_X = 0.14;  // posição relativa da fornalha
+const DRIVE_X = 0.5;       // posição relativa da alavanca de condução (centro do comboio, "no meio")
+const FURNACE_X = 0.14;    // posição relativa da fornalha
+const WAGON_END_X = 0.56;  // fim da plataforma/vagão com rodas (onde anda o jogador normalmente)
+const LOCO_FRONT_X = 0.80; // frente/para-choques da locomotiva: zona sólida (colisão)
+const LOCO_CENTER_X = (WAGON_END_X + LOCO_FRONT_X) / 2;
+const SHOP_X = 0.90;       // casa do mercador, no terreno aberto à frente do comboio
+const EXIT_X = 0.04;       // ponta de trás do vagão, onde se pode saltar do comboio em marcha
+const REBOARD_SEPARATION_KM = 1.0; // se te afastares a pé mais do que isto, és teletransportado de volta
 
 const ITEM_SLOTS_BASE = 5; // mochila clássica de 5 slots (carvão / combustível de corpos)
 
@@ -291,7 +297,8 @@ function freshGameState() {
     weaponIndex: 0, weaponLevel: 1,
     kills: 0, blizzard: false,
     bossActive: false, boss: null,
-    enemies: [], pickups: [], projectiles: [], teammates: []
+    onTrain: true, offTrainKm: 0,
+    enemies: [], pickups: [], projectiles: [], teammates: [], houses: []
   };
 }
 let gameState = freshGameState();
@@ -631,6 +638,21 @@ function initCanvas() {
   ctx.imageSmoothingEnabled = false;
   resizeCanvas();
   window.addEventListener('resize', resizeCanvas);
+
+  // Clicar numa casa (fora do comboio) entra nela diretamente, sem precisar de andar até lá
+  canvas.addEventListener('click', e => {
+    if (!gameState.running || gameState.paused || gameState.onTrain || gameState.houses.length === 0) return;
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width, scaleY = canvas.height / rect.height;
+    const cx = (e.clientX - rect.left) * scaleX, cy = (e.clientY - rect.top) * scaleY;
+    const w = canvas.width, h = canvas.height;
+    for (let i = gameState.houses.length - 1; i >= 0; i--) {
+      const hse = gameState.houses[i];
+      const x = screenX(hse.xRel, w);
+      const y = h * GROUND_FRAC - depthYOffset(hse.depth, h);
+      if (Math.abs(cx - x) < 40 && cy > y - 90 && cy < y + 10) { lootHouse(i); return; }
+    }
+  });
 }
 
 function resizeCanvas() {
@@ -698,17 +720,42 @@ function applyStageEnvironment(index) {
   gameState.stageDistanceKm = 0;
   gameState.safezoneUsed = false;
   gameState.shopOpen = false;
+  gameState.onTrain = true;
+  gameState.offTrainKm = 0;
+  gameState.houses = [];
 }
 
 // ==================== CONDUÇÃO DO COMBOIO (cabine em primeira pessoa, 3 alavancas) ====================
 function tryEngageDriving() {
-  if (gameState.bossActive) return;
+  if (gameState.bossActive || !gameState.onTrain) return;
   if (Math.abs(player.x - DRIVE_X) > 0.07 || player.depth < 0.5) return;
   if (gameState.coalFuel <= 0) {
     flashPrompt('Sem combustível suficiente para arrancar!');
     return;
   }
   openCab();
+}
+
+// ==================== SAIR/ENTRAR NO COMBOIO ====================
+// Só se pode saltar pela ponta de trás do vagão (EXIT_X). O comboio continua em marcha sozinho;
+// se te afastares a pé mais de REBOARD_SEPARATION_KM, és teletransportado de volta automaticamente.
+function toggleTrainExit() {
+  if (gameState.bossActive) return;
+  if (gameState.onTrain) {
+    if (Math.abs(player.x - EXIT_X) > 0.08) {
+      flashPrompt('Vai até à ponta de trás do vagão para saltares do comboio.');
+      return;
+    }
+    gameState.onTrain = false;
+    gameState.offTrainKm = 0;
+    player.x = 0.5; player.depth = 1;
+    flashPrompt(gameState.driving ? 'Saltaste do comboio em marcha! Não te afastes mais de 1 km.' : 'Desceste do comboio.');
+  } else {
+    gameState.onTrain = true;
+    gameState.offTrainKm = 0;
+    player.x = 0.3; player.depth = 1;
+    flashPrompt('De volta a bordo do comboio.');
+  }
 }
 
 function openCab() {
@@ -783,10 +830,43 @@ function spawnEnemy() {
   });
 }
 
+function runOverEnemy(idx) {
+  const en = gameState.enemies[idx];
+  if (!en) return;
+  gameState.enemies.splice(idx, 1);
+  gameState.kills++;
+  window.soundFX.hurt();
+  gameState.pickups.push({ xRel: clamp(LOCO_FRONT_X + 0.03, 0, 1), depth: en.depth, type: 'corpse', life: 16, bob: 0, isCorpse: true });
+  flashPrompt('Atropelado pelo comboio! 💥');
+}
+
 function spawnPickup() {
   const roll = Math.random();
   const type = roll > 0.55 ? 'coal' : (roll > 0.2 ? 'scrap' : 'coin');
-  gameState.pickups.push({ xRel: 0.15 + Math.random() * 0.7, depth: Math.random() > 0.5 ? 1 : 0, type, life: 22, bob: Math.random() * 10 });
+  // metade na plataforma do vagão, metade no terreno aberto à frente (nunca dentro da locomotiva)
+  const xRel = Math.random() > 0.5 ? (0.08 + Math.random() * (WAGON_END_X - 0.14)) : (LOCO_FRONT_X + 0.02 + Math.random() * 0.1);
+  gameState.pickups.push({ xRel, depth: Math.random() > 0.5 ? 1 : 0, type, life: 22, bob: Math.random() * 10 });
+}
+
+// ==================== CASAS PARA EXPLORAR (fora do comboio) ====================
+function spawnHouse() {
+  gameState.houses.push({ xRel: 0.12 + Math.random() * 0.76, depth: Math.random() > 0.5 ? 1 : 0, bob: Math.random() * 10 });
+}
+
+function lootHouse(idx) {
+  const h = gameState.houses[idx];
+  if (!h) return;
+  gameState.houses.splice(idx, 1);
+  const rewards = [];
+  const rolls = 1 + Math.floor(Math.random() * 3);
+  for (let i = 0; i < rolls; i++) {
+    const r = Math.random();
+    if (r < 0.4) { gameState.coins += 3; rewards.push('3 moedas'); }
+    else if (r < 0.75) { gameState.scrap += 2; rewards.push('2 sucata'); }
+    else if (addToInventory('coal', 1)) { rewards.push('1 carvão'); }
+  }
+  window.soundFX.collect();
+  flashPrompt('Casa saqueada! Encontraste: ' + (rewards.join(', ') || 'nada de jeito...'));
 }
 
 // ==================== MOCHILA (5 SLOTS) ====================
@@ -905,32 +985,44 @@ function killOrDamageEnemy(idx, dmg) {
 }
 
 function triggerInteract() {
-  // Alavanca de condução (no meio do comboio)
-  if (Math.abs(player.x - DRIVE_X) < 0.07 && player.depth >= 0.5) {
-    if (!gameState.driving) tryEngageDriving();
-    return;
-  }
-  // Fornalha: consome carvão ou corpos de monstros da mochila
-  if (Math.abs(player.x - FURNACE_X) < 0.07) {
-    const coalSlot = gameState.inventory.find(it => it.type === 'coal' && it.qty > 0);
-    const corpseSlot = gameState.inventory.find(it => it.type === 'corpse' && it.qty > 0);
-    if (coalSlot) {
-      consumeFromInventory('coal', 1);
-      gameState.coalFuel = Math.min(100, gameState.coalFuel + 32);
-      window.soundFX.stokeCoal();
-    } else if (corpseSlot) {
-      consumeFromInventory('corpse', 1);
-      gameState.coalFuel = Math.min(100, gameState.coalFuel + 18);
-      window.soundFX.stokeCoal();
-    } else {
-      flashPrompt('Sem carvão nem combustível orgânico na mochila!');
+  if (gameState.onTrain) {
+    // Saltar do comboio pela ponta de trás do vagão
+    if (Math.abs(player.x - EXIT_X) < 0.08) { toggleTrainExit(); return; }
+    // Alavanca de condução (no meio do comboio)
+    if (Math.abs(player.x - DRIVE_X) < 0.07 && player.depth >= 0.5) {
+      if (!gameState.driving) tryEngageDriving();
+      return;
     }
-    return;
-  }
-  // Loja da área segura
-  if (gameState.phase === 'safezone' && Math.abs(player.x - 0.7) < 0.08) {
-    openShop();
-    return;
+    // Fornalha: consome carvão ou corpos de monstros da mochila
+    if (Math.abs(player.x - FURNACE_X) < 0.07) {
+      const coalSlot = gameState.inventory.find(it => it.type === 'coal' && it.qty > 0);
+      const corpseSlot = gameState.inventory.find(it => it.type === 'corpse' && it.qty > 0);
+      if (coalSlot) {
+        consumeFromInventory('coal', 1);
+        gameState.coalFuel = Math.min(100, gameState.coalFuel + 32);
+        window.soundFX.stokeCoal();
+      } else if (corpseSlot) {
+        consumeFromInventory('corpse', 1);
+        gameState.coalFuel = Math.min(100, gameState.coalFuel + 18);
+        window.soundFX.stokeCoal();
+      } else {
+        flashPrompt('Sem carvão nem combustível orgânico na mochila!');
+      }
+      return;
+    }
+    // Loja da área segura (casa do mercador, no terreno aberto à frente do comboio)
+    if (gameState.phase === 'safezone' && Math.abs(player.x - SHOP_X) < 0.08) {
+      openShop();
+      return;
+    }
+  } else {
+    // Voltar a entrar no comboio (a qualquer posição, enquanto fora dele)
+    if (Math.abs(player.x - 0.5) < 0.1) { toggleTrainExit(); return; }
+    // Casas para explorar e saquear
+    for (let i = gameState.houses.length - 1; i >= 0; i--) {
+      const h = gameState.houses[i];
+      if (Math.abs(player.x - h.xRel) < 0.08 && Math.abs(h.depth - player.depth) < 0.3) { lootHouse(i); return; }
+    }
   }
   // Apanhar do chão
   for (let i = gameState.pickups.length - 1; i >= 0; i--) {
@@ -1077,8 +1169,24 @@ function updateGame(dt) {
   const speedMul = 1 + (bonus.speed || 0);
   player.moving = Math.abs(moveX) > 0.08 || Math.abs(moveY) > 0.08;
   if (Math.abs(moveX) > 0.08) player.facing = moveX > 0 ? 1 : -1;
-  player.x = clamp(player.x + moveX * 0.26 * speedMul * dt, 0.04, 0.96);
+  let nextX = player.x + moveX * 0.26 * speedMul * dt;
+  // Colisão sólida com o corpo da locomotiva: não se pode atravessar, só contornar
+  if (gameState.onTrain && nextX > WAGON_END_X && nextX < LOCO_FRONT_X) {
+    nextX = player.x <= WAGON_END_X ? WAGON_END_X : LOCO_FRONT_X;
+  }
+  player.x = clamp(nextX, 0.04, 0.96);
   player.depth = clamp(player.depth - moveY * 0.9 * dt, 0, 1);
+
+  // ---- Fora do comboio: a separação cresce enquanto ele segue em marcha sem ti ----
+  if (!gameState.onTrain && gameState.driving && currentSpeedKmh > 0) {
+    gameState.offTrainKm += currentSpeedKmh * dt / 3600;
+    if (gameState.offTrainKm >= REBOARD_SEPARATION_KM) {
+      gameState.onTrain = true;
+      gameState.offTrainKm = 0;
+      player.x = 0.3; player.depth = 1;
+      flashPrompt('Ficaste muito para trás! Foste teletransportado de volta ao comboio.');
+    }
+  }
 
   // Salto (tecla dedicada, independente do movimento)
   const gravity = settings.mods.lowGravity ? 9 : 20;
@@ -1109,14 +1217,23 @@ function updateGame(dt) {
 
   // ---- Prompt de interação ----
   const promptEl = document.getElementById('interaction-prompt');
-  if (!gameState.driving && Math.abs(player.x - DRIVE_X) < 0.07 && player.depth >= 0.5) {
+  if (gameState.onTrain && Math.abs(player.x - EXIT_X) < 0.08) {
+    promptEl.textContent = 'Prima [F] para SALTAR do comboio (ele continua em marcha)';
+    promptEl.classList.remove('hidden');
+  } else if (gameState.onTrain && !gameState.driving && Math.abs(player.x - DRIVE_X) < 0.07 && player.depth >= 0.5) {
     promptEl.textContent = 'Prima [E] para CONDUZIR o comboio (alavanca central)';
     promptEl.classList.remove('hidden');
-  } else if (Math.abs(player.x - FURNACE_X) < 0.07) {
+  } else if (gameState.onTrain && Math.abs(player.x - FURNACE_X) < 0.07) {
     promptEl.textContent = 'Prima [E] para alimentar a fornalha (carvão ou combustível de corpos)';
     promptEl.classList.remove('hidden');
-  } else if (gameState.phase === 'safezone' && Math.abs(player.x - 0.7) < 0.08) {
-    promptEl.textContent = 'Prima [E] para abrir a LOJA da área segura';
+  } else if (gameState.onTrain && gameState.phase === 'safezone' && Math.abs(player.x - SHOP_X) < 0.08) {
+    promptEl.textContent = 'Prima [E] para entrar na casa do mercador';
+    promptEl.classList.remove('hidden');
+  } else if (!gameState.onTrain && Math.abs(player.x - 0.5) < 0.1) {
+    promptEl.textContent = 'Prima [F] ou [E] para SUBIR de volta ao comboio';
+    promptEl.classList.remove('hidden');
+  } else if (!gameState.onTrain && gameState.houses.some(h => Math.abs(player.x - h.xRel) < 0.08 && Math.abs(h.depth - player.depth) < 0.3)) {
+    promptEl.textContent = 'Prima [E] ou clica na casa para ENTRAR e saquear';
     promptEl.classList.remove('hidden');
   } else if (gameState.pickups.some(p => Math.abs(player.x - p.xRel) < 0.07 && Math.abs(p.depth - player.depth) < 0.3)) {
     promptEl.textContent = 'Prima [E] para Apanhar';
@@ -1150,8 +1267,9 @@ function updateGame(dt) {
     }
   }
 
-  if (gameState.driving && Math.random() < dt * 0.35 && gameState.enemies.length < 4 && !gameState.bossActive) spawnEnemy();
-  if (gameState.driving && Math.random() < dt * 0.28 && gameState.pickups.length < 4) spawnPickup();
+  if (gameState.onTrain && gameState.driving && Math.random() < dt * 0.35 && gameState.enemies.length < 4 && !gameState.bossActive) spawnEnemy();
+  if (gameState.onTrain && gameState.driving && Math.random() < dt * 0.28 && gameState.pickups.length < 4) spawnPickup();
+  if (!gameState.onTrain && Math.random() < dt * 0.15 && gameState.houses.length < 3) spawnHouse();
   if (!settings.mods.permaBlizzard && activeRoom?.mod !== 'blizzard' && Math.random() < dt * 0.04) {
     gameState.blizzard = !gameState.blizzard;
     document.getElementById('blizzard-vignette').style.opacity = gameState.blizzard ? '1' : '0';
@@ -1163,16 +1281,23 @@ function updateGame(dt) {
     }
   }
 
-  // Inimigos avançam para o jogador
-  for (let i = gameState.enemies.length - 1; i >= 0; i--) {
-    const en = gameState.enemies[i];
-    if (en.xRel > 0.78) {
-      en.xRel -= 0.12 * dt;
-    } else {
-      en.attackCd -= dt;
-      if (en.attackCd <= 0) {
-        en.attackCd = 1.8;
-        if (Math.abs(en.depth - player.depth) < 0.3) damagePlayer(5);
+  // Inimigos avançam para o jogador; se chegarem à frente do comboio em marcha, são atropelados
+  const ATTACK_X = LOCO_FRONT_X + 0.03;
+  if (gameState.onTrain) {
+    for (let i = gameState.enemies.length - 1; i >= 0; i--) {
+      const en = gameState.enemies[i];
+      if (gameState.driving && currentSpeedKmh > 0.5 && en.xRel <= ATTACK_X) {
+        runOverEnemy(i);
+        continue;
+      }
+      if (en.xRel > ATTACK_X) {
+        en.xRel -= 0.12 * dt;
+      } else {
+        en.attackCd -= dt;
+        if (en.attackCd <= 0) {
+          en.attackCd = 1.8;
+          if (Math.abs(en.depth - player.depth) < 0.3) damagePlayer(5);
+        }
       }
     }
   }
@@ -1239,7 +1364,12 @@ function updateHUD() {
     distEl.textContent = gameState.bossActive ? 'BOSS!' : `${gameState.stageDistanceKm.toFixed(2)} / ${STAGE_KM} km`;
   }
   const driveEl = document.getElementById('hud-drive-status');
-  if (driveEl) driveEl.textContent = gameState.driving ? '🟢 A CONDUZIR' : '🔴 PARADO (vai à alavanca)';
+  if (driveEl) driveEl.textContent = gameState.onTrain ? (gameState.driving ? '🟢 A CONDUZIR' : '🔴 PARADO (vai à alavanca)') : '';
+  const offEl = document.getElementById('hud-offtrain');
+  if (offEl) {
+    offEl.classList.toggle('hidden', gameState.onTrain);
+    if (!gameState.onTrain) offEl.textContent = `🚶 FORA DO COMBOIO • ${gameState.offTrainKm.toFixed(2)} / ${REBOARD_SEPARATION_KM.toFixed(2)} km`;
+  }
   document.getElementById('bar-hp').style.width = (gameState.playerHp / gameState.playerMaxHp * 100) + '%';
   document.getElementById('bar-coal').style.width = gameState.coalFuel + '%';
   document.getElementById('inv-scrap').textContent = gameState.scrap;
@@ -1291,12 +1421,16 @@ for (let i = 0; i < 140; i++) {
 // desloca-se à volta dele. "depth" 0..1: 0 = mais afastado da câmara (contra a parede), 1 = na
 // borda da plataforma (mais perto). A diferença de profundidade só eleva ligeiramente no ecrã,
 // sem inclinar nem encolher nada.
-const WALL_FLOOR_SPLIT = 0.36; // onde a parede acaba e o chão começa
-const GROUND_FRAC = 0.82;      // linha do chão onde o jogador/comboio/trilhos assentam
+const WALL_FLOOR_SPLIT = 0.20; // onde a parede acaba e o chão começa (chão maior, parede menor)
+const GROUND_FRAC = 0.85;      // linha do chão onde o jogador/comboio/trilhos assentam (mais em baixo)
 const TRAIN_DEPTH = 1;         // a locomotiva/plataforma estão na borda da plataforma, perto da câmara
 
 function screenX(relX, w) { return w * 0.5 + (relX - player.x) * w * 0.95; }
 function depthYOffset(depth, h) { return (1 - depth) * h * 0.05; }
+// Deslocamento horizontal do "mundo" (texturas de fundo/trilhos): combina o avanço do comboio
+// com o próprio movimento lateral do jogador, para que só ele fique mesmo fixo no ecrã — tudo
+// o resto (cenário, comboio, trilhos) se desloca, nunca parece pregado ao sítio.
+function worldPanPx(w) { return (gameState.onTrain ? bgScrollX : bgScrollX * 0.15) - player.x * w * 0.95; }
 
 function drawBackground(stage, w, h) {
   const grad = ctx.createLinearGradient(0, 0, 0, h);
@@ -1334,12 +1468,15 @@ function drawBackground(stage, w, h) {
 
   const splitY = h * WALL_FLOOR_SPLIT;
   const floorH = h - splitY;
+  const panPx = worldPanPx(w);
 
-  // Parede (acima) e chão (abaixo), ambos planos e horizontais, com a cena a deslizar por baixo
+  // Parede (acima) e chão (abaixo), ambos planos e horizontais; o cenário desliza por baixo do
+  // jogador tanto quando o comboio anda como quando o próprio jogador se desloca — só ele é que
+  // fica mesmo parado no ecrã.
   if (bgImage.complete && bgImage.naturalWidth > 0) {
     const tileW = bgImage.width, tileH = bgImage.height;
     const destW = floorH * (tileW / tileH);
-    let startX = (bgScrollX % destW);
+    let startX = (panPx % destW);
     if (startX > 0) startX -= destW;
     ctx.save();
     ctx.globalAlpha = stage.tunnel ? 0.55 : 0.9;
@@ -1356,11 +1493,12 @@ function drawBackground(stage, w, h) {
     ctx.fillRect(0, splitY, w, floorH);
   }
 
-  // Trilhos de metal sobre travessas, mesmo por baixo dos pés do jogador/comboio
-  if (stage.tracks && railImage.complete && railImage.naturalWidth > 0) {
+  // Trilhos de metal sobre travessas, mesmo por baixo dos pés do jogador/comboio (só existem
+  // enquanto estamos a bordo do comboio, sobre carris; fora dele é só terreno aberto)
+  if (gameState.onTrain && stage.tracks && railImage.complete && railImage.naturalWidth > 0) {
     const rw = h * 0.09;
     const railY = h * GROUND_FRAC;
-    let rx = (bgScrollX % rw); if (rx > 0) rx -= rw;
+    let rx = (panPx % rw); if (rx > 0) rx -= rw;
     for (let x = rx; x < w; x += rw) ctx.drawImage(railImage, x, railY, rw, rw);
   }
 
@@ -1385,11 +1523,12 @@ function shadeColor(hex, percent) {
 
 // Plataforma com rodas (vagão plano) que liga a locomotiva ao resto da composição: um
 // paralelogramo inclinado (como uma prancha torta), com uma roda em cada um dos 4 cantos.
-// É onde o jogador, a fornalha e a alavanca realmente estão "montados".
+// É onde o jogador, a fornalha e a alavanca realmente estão "montados". A prancha só existe na
+// PARTE DE TRÁS da locomotiva (o vagão); à frente dela é só terreno aberto normal.
 function drawFlatbedPlatform(w, h) {
   const groundY = h * GROUND_FRAC;
   const leftX = screenX(0.0, w);
-  const rightX = screenX(1.0, w);
+  const rightX = screenX(WAGON_END_X, w);
   const skew = 22;   // inclinação do paralelogramo (topo deslocado para a direita)
   const deckH = 22;  // altura da prancha
 
@@ -1435,7 +1574,7 @@ function drawLocomotive(w, h) {
   if (!locoImage.complete || locoImage.naturalWidth === 0) return;
   const scale = Math.max(3, Math.floor(window.innerHeight / 170));
   const dw = locoImage.width * scale, dh = locoImage.height * scale;
-  const x = screenX(0.5, w);
+  const x = screenX(LOCO_CENTER_X, w);
   const y = h * GROUND_FRAC;
   ctx.save();
   ctx.globalAlpha = 0.97;
@@ -1474,22 +1613,51 @@ function drawDriveLever(w, h) {
   ctx.restore();
 }
 
+// Casinha de pixel art genérica (telhado + paredes + porta + janela), usada tanto pela casa do
+// mercador como pelas casas para explorar/saquear. Puramente decorativa: não bloqueia o jogador,
+// que pode andar à frente ou atrás dela sem colisão nenhuma.
+function drawHouseShape(x, y, scale, wallColor, roofColor, label) {
+  const w2 = 36 * scale, h2 = 46 * scale;
+  ctx.save();
+  // paredes
+  ctx.fillStyle = wallColor;
+  ctx.fillRect(x - w2 / 2, y - h2, w2, h2);
+  // telhado (triângulo)
+  ctx.fillStyle = roofColor;
+  ctx.beginPath();
+  ctx.moveTo(x - w2 / 2 - 6 * scale, y - h2);
+  ctx.lineTo(x + w2 / 2 + 6 * scale, y - h2);
+  ctx.lineTo(x, y - h2 - 24 * scale);
+  ctx.closePath();
+  ctx.fill();
+  // porta
+  ctx.fillStyle = '#2b1a12';
+  ctx.fillRect(x - 7 * scale, y - 20 * scale, 14 * scale, 20 * scale);
+  // janela
+  ctx.fillStyle = '#fde68a';
+  ctx.globalAlpha = 0.6 + Math.sin(performance.now() * 0.004 + x) * 0.2;
+  ctx.fillRect(x - w2 / 2 + 6 * scale, y - h2 + 10 * scale, 9 * scale, 9 * scale);
+  ctx.globalAlpha = 1;
+  if (label) {
+    ctx.fillStyle = '#facc15';
+    ctx.font = `bold ${13 * scale}px monospace`;
+    ctx.textAlign = 'center';
+    ctx.fillText(label, x, y - h2 - 28 * scale);
+  }
+  ctx.restore();
+}
+
 function drawSafezoneMerchant(w, h) {
   if (gameState.phase !== 'safezone') return;
-  const mx = screenX(0.7, w);
+  const mx = screenX(SHOP_X, w);
   const y = h * GROUND_FRAC;
-  ctx.save();
-  ctx.fillStyle = '#22c55e';
-  ctx.globalAlpha = 0.25 + Math.sin(performance.now() * 0.006) * 0.1;
-  ctx.beginPath(); ctx.arc(mx, y - 40, 46, 0, Math.PI * 2); ctx.fill();
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = '#065f46';
-  ctx.fillRect(mx - 22, y - 70, 44, 60);
-  ctx.fillStyle = '#facc15';
-  ctx.font = '14px monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText('LOJA', mx, y - 78);
-  ctx.restore();
+  drawHouseShape(mx, y, 1.3, '#065f46', '#15803d', 'LOJA');
+}
+
+function drawHouse(hse, w, h) {
+  const x = screenX(hse.xRel, w);
+  const y = h * GROUND_FRAC - depthYOffset(hse.depth, h);
+  drawHouseShape(x, y, 1, '#78350f', '#991b1b', null);
 }
 
 function drawEntity(en, w, h) {
@@ -1588,15 +1756,19 @@ function render() {
   }
 
   drawBackground(stage, w, h);
-  drawFlatbedPlatform(w, h);
-  drawLocomotive(w, h);
-  drawFurnace(w, h);
-  drawDriveLever(w, h);
-  drawSafezoneMerchant(w, h);
-  gameState.pickups.forEach(p => drawPickup(p, w, h));
-  drawRemotePlayers(w, h);
-  gameState.enemies.forEach(en => drawEntity(en, w, h));
-  if (gameState.boss) drawBoss(gameState.boss, w, h);
+  if (gameState.onTrain) {
+    drawFlatbedPlatform(w, h);
+    drawLocomotive(w, h);
+    drawFurnace(w, h);
+    drawDriveLever(w, h);
+    drawSafezoneMerchant(w, h);
+    gameState.pickups.forEach(p => drawPickup(p, w, h));
+    drawRemotePlayers(w, h);
+    gameState.enemies.forEach(en => drawEntity(en, w, h));
+    if (gameState.boss) drawBoss(gameState.boss, w, h);
+  } else {
+    gameState.houses.forEach(hse => drawHouse(hse, w, h));
+  }
   drawPlayer(w, h);
 
   gameState.projectiles.forEach(pr => {
@@ -1629,6 +1801,7 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Digit2') selectWeapon(1);
   if (e.code === 'Digit3') selectWeapon(2);
   if (e.code === 'KeyE') triggerInteract();
+  if (e.code === 'KeyF' && gameState.running) toggleTrainExit();
   if (e.code === 'Space' && player.onGround) { player.vy = 7.5; player.onGround = false; }
   if (e.code === 'Escape' && gameState.running) togglePause();
 });

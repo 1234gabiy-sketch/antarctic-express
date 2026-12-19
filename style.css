@@ -829,6 +829,11 @@ button:active {
   font-weight: 400;
   color: var(--muted);
 }
+.timer-badge #hud-offtrain {
+  font-size: 0.65rem;
+  font-weight: 600;
+  color: #fbbf24;
+}
 
 .weapon-slot.locked {
   opacity: 0.45;
