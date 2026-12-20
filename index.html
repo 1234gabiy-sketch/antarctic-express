@@ -329,7 +329,7 @@
         <button class="weapon-slot active" id="slot-1" onclick="selectWeapon(0)">[1] Pá</button>
         <button class="weapon-slot locked" id="slot-2" onclick="selectWeapon(1)">[2] Carabina 🔒</button>
         <button class="weapon-slot locked" id="slot-3" onclick="selectWeapon(2)">[3] Lança-Chamas 🔒</button>
-        <button class="btn-upgrade" onclick="upgradeTrainOrWeapon()">⬆ Melhorar c/ Sucata</button>
+        <button class="btn-upgrade" onclick="openUpgradesModal()">⬆ Melhorias do Comboio</button>
       </div>
     </div>
 
@@ -366,6 +366,21 @@
         </div>
       </div>
       <button class="btn-ghost full-width" onclick="closeShop()">← Voltar à Expedição</button>
+    </div>
+  </div>
+
+  <!-- MELHORIAS DO COMBOIO (pagas com sucata, não moedas) -->
+  <div id="upgrades-modal" class="overlay-screen hidden">
+    <div class="glass-panel modal-box wide-modal">
+      <h2>🛠️ MELHORIAS DO COMBOIO</h2>
+      <p class="hint-text">Pagas com sucata 🔩 (diferente de moedas). Sucata: <b id="upgrades-scrap">0</b></p>
+      <div class="shop-columns">
+        <div class="shop-row"><span>🎯 Torreta Automática<br/><small class="hint-text">Nível <b id="up-turret-lvl">0 / 3</b></small></span><button class="btn-small" id="up-turret-btn" onclick="buyUpgrade('turret')">Melhorar</button></div>
+        <div class="shop-row"><span>🚄 Velocidade do Comboio<br/><small class="hint-text">Nível <b id="up-speed-lvl">0 / 3</b></small></span><button class="btn-small" id="up-speed-btn" onclick="buyUpgrade('speed')">Melhorar</button></div>
+        <div class="shop-row"><span>🛢️ Depósito de Combustível<br/><small class="hint-text">Nível <b id="up-fuel-lvl">0 / 3</b></small></span><button class="btn-small" id="up-fuel-btn" onclick="buyUpgrade('fuel')">Melhorar</button></div>
+        <div class="shop-row"><span>🛤️ Plataforma Reforçada<br/><small class="hint-text">Nível <b id="up-platform-lvl">0 / 3</b></small></span><button class="btn-small" id="up-platform-btn" onclick="buyUpgrade('platform')">Melhorar</button></div>
+      </div>
+      <button class="btn-ghost full-width" onclick="closeUpgradesModal()">← Voltar à Expedição</button>
     </div>
   </div>
 
